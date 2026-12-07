@@ -62,9 +62,9 @@ redirect_from:
       <li><time datetime="2026-08">08 / 2026</time><p>Started my MPhil at CUHK with Prof. Qi Dou.</p></li>
     </ul></section>
     <section id="education"><h2>Education</h2><ul class="compact-records">
-      <li><div class="institution-heading">{% include institution-mark.html institution='cuhk' %}<div><span class="record-date">2026–present</span><strong>CUHK</strong></div></div><p>MPhil, Computer Science &amp; Engineering<br>Supervisor: Qi Dou</p></li>
-      <li><div class="institution-heading">{% include institution-mark.html institution='cuhk' %}<div><span class="record-date">2025–2026</span><strong>CUHK</strong></div></div><p>MSc, Computer Science<br>GPA 3.75/4.00 · Dean's List</p></li>
-      <li><div class="institution-heading">{% include institution-mark.html institution='cityu' %}<div><span class="record-date">2021–2025</span><strong>City University of Hong Kong</strong></div></div><p>BSc, Computer Science<br>Cum laude · Top 15% · Dean's List</p></li>
+      <li><div class="institution-heading">{% include institution-mark.html institution='cuhk' %}<div><span class="record-date">2026–present</span><strong>CUHK</strong><p>MPhil, Computer Science &amp; Engineering<br>Supervisor: Qi Dou</p></div></div></li>
+      <li><div class="institution-heading">{% include institution-mark.html institution='cuhk' %}<div><span class="record-date">2025–2026</span><strong>CUHK</strong><p>MSc, Computer Science<br>GPA 3.75/4.00 · Dean's List</p></div></div></li>
+      <li><div class="institution-heading">{% include institution-mark.html institution='cityu' %}<div><span class="record-date">2021–2025</span><strong>City University of Hong Kong</strong><p>BSc, Computer Science<br>Cum laude · Top 15% · Dean's List</p></div></div></li>
     </ul></section>
     <section><h2>Teaching</h2><p><strong>CSCI1130 A &amp; B</strong><br>Java Programming · CUHK<br>Teaching Assistant, Fall 2026</p></section>
     <section><h2>Honors</h2><ul class="honors-list"><li><strong>2nd / 23 teams</strong><br>WACV 2025 Elderly Action Recognition Challenge</li><li><strong>Top 5.4% worldwide</strong><br>IEEEXtreme 18.0, 2024</li><li>Shanghai Commercial Bank Scholarship, 2024–25</li><li>InfoTech Job Market Driven Scholarship, 2024–25</li></ul></section>

@@ -49,7 +49,7 @@
   }
   .publication-note { margin: 8px 0 0; color: #7a8188; font-size: 10px; }
   .project-list { display: block; margin: 0; }
-  .project-card { display: grid; grid-template-columns: 164px minmax(0,1fr); align-items: center; gap: 21px; margin: 0; padding: 20px 0; border: 0; border-bottom: 1px solid #e1e4e8; border-radius: 0; background: none; box-shadow: none; transition: none;
+  .project-card { display: grid; grid-template-columns: 164px minmax(0,1fr); align-items: start; gap: 21px; margin: 0; padding: 20px 0; border: 0; border-bottom: 1px solid #e1e4e8; border-radius: 0; background: none; box-shadow: none; transition: none;
     &:hover { transform: none; border-color: #e1e4e8; box-shadow: none; }
   }
   .project-thumb { display: flex; align-items: center; justify-content: center; width: 164px; height: 110px; padding: 3px; border: 1px solid #edf0f2; border-radius: 0; background: #fff;
@@ -84,13 +84,13 @@
   .honors-list li { margin-bottom: 11px; }
   .institution-mark { display: flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 40px; height: 40px;
     img { display: block; width: 100%; height: 100%; margin: 0; padding: 0; object-fit: contain; border: 0; border-radius: 0; }
-    &--bea { width: 104px; height: 24px; }
+    &--bea { width: min(100%, 104px); }
   }
-  .institution-heading { display: flex; align-items: center; gap: 9px; margin-bottom: 6px;
+  .institution-heading { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 9px;
     .institution-mark { width: 34px; height: 34px; }
     > div { min-width: 0; }
     .record-date { margin-bottom: 1px; }
-    strong { margin: 0; }
+    strong { margin: 0 0 3px; }
   }
   .research-interests {
     > p { margin: 12px 0 0; font-size: 12px; line-height: 1.65; }
@@ -99,8 +99,8 @@
     .research-questions li { margin-bottom: 5px; font-size: 12px; line-height: 1.6; }
   }
   .experience-list { margin: 0;
-    > div { display: grid; grid-template-columns: 104px minmax(0,1fr); gap: 18px; padding: 14px 0; border-bottom: 1px solid #e8eaee; }
-    dt { display: flex; flex-direction: column; gap: 7px; color: #737c86; font: 10px/1.6 "Courier New",monospace; }
+    > div { display: grid; grid-template-columns: 104px minmax(0,1fr); align-items: center; gap: 18px; padding: 14px 0; border-bottom: 1px solid #e8eaee; }
+    dt { display: flex; flex-direction: column-reverse; align-items: center; text-align: center; gap: 4px; color: #737c86; font: 10px/1.6 "Courier New",monospace; }
     dd { margin: 0; }
     strong { display: block; margin-bottom: 4px; color: #343e4c; font-size: 12px; font-weight: 600; }
     p { margin: 0; color: #6d7682; font-size: 11px; }
@@ -166,15 +166,14 @@
     .project-card { grid-template-columns: 86px minmax(0,1fr); align-items: start; gap: 7px 13px; padding: 17px 0; }
     .project-thumb { grid-column: 1; grid-row: 1; width: 86px; height: 76px; }
     .project-body { display: contents; }
-    .project-title { grid-column: 2; align-self: center; margin: 0; font-size: 14px; line-height: 1.35; }
+    .project-title { grid-column: 2; align-self: start; margin: 0; font-size: 14px; line-height: 1.35; }
     .project-authors, .project-venue, .project-excerpt, .project-links { grid-column: 1 / -1; margin: 0 !important; }
     .project-authors, .project-excerpt { font-size: 11px !important; }
     .project-venue { font-size: 11px; }
     .project-links { gap: 1px 12px; a { min-height: 28px; display: inline-flex; align-items: center; font-size: 11px; } }
     .academic-section-heading { gap: 9px; h2 { font-size: 18px; } a { font-size: 9px; } }
     .publication-note { font-size: 9px; }
-    .experience-list > div { grid-template-columns: 1fr; gap: 4px; }
-    .experience-list dt { flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 12px; margin-bottom: 4px; }
+    .experience-list > div { grid-template-columns: 72px minmax(0, 1fr); gap: 12px; }
     .academic-sidebar { gap: 15px 20px; }
     .academic-sidebar p, .academic-sidebar li { font-size: 11px; }
     .research-footer { flex-direction: column; gap: 6px; }
