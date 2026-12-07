@@ -1,37 +1,59 @@
 ---
-layout: archive
+layout: research
 title: "Sitemap"
+description: "Browse Kenny Wong's research publications, robotics projects, and writing."
 permalink: /sitemap/
-author_profile: true
+author_profile: false
 ---
 
-{% include base_path %}
+Browse my research, projects, and writing.
 
-A list of all the posts and pages found on the site. For you robots out there is an [XML version]({{ base_path }}/sitemap.xml) available for digesting as well.
+## Main pages
 
-<h2>Pages</h2>
-{% for post in site.pages %}
-  {% include archive-single.html %}
+<ul>
+{% assign main_paths = '/,/publications/,/projects/,/cv/,/blogs/' | split: ',' %}
+{% for path in main_paths %}
+  {% for entry in site.pages %}
+    {% if entry.url == path %}
+      {% unless entry.noindex or entry.sitemap == false %}
+      <li><a href="{{ entry.url | relative_url }}">{% if entry.url == '/' %}Home — Kenny Wong{% else %}{{ entry.title }}{% endif %}</a></li>
+      {% endunless %}
+    {% endif %}
+  {% endfor %}
 {% endfor %}
+</ul>
 
-<h2>Posts</h2>
-{% for post in site.posts %}
-  {% include archive-single.html %}
-{% endfor %}
+## Research publications
 
-{% capture written_label %}'None'{% endcapture %}
-
-{% for collection in site.collections %}
-{% unless collection.output == false or collection.label == "posts" %}
-  {% capture label %}{{ collection.label }}{% endcapture %}
-  {% if label != written_label %}
-  <h2>{{ label }}</h2>
-  {% capture written_label %}{{ label }}{% endcapture %}
+<ul>
+{% assign projects = site.projects | sort: 'highlight_order' | reverse %}
+{% for project in projects %}
+  {% if project.scholarly %}
+    {% unless project.noindex or project.sitemap == false %}
+    <li><a href="{{ project.url | relative_url }}">{{ project.title }}</a>{% if project.venue %} — {{ project.venue }}{% endif %}</li>
+    {% endunless %}
   {% endif %}
-{% endunless %}
-{% for post in collection.docs %}
-  {% unless collection.output == false or collection.label == "posts" %}
-  {% include archive-single.html %}
+{% endfor %}
+</ul>
+
+## Other projects
+
+<ul>
+{% for project in projects %}
+  {% unless project.scholarly or project.noindex or project.sitemap == false %}
+  <li><a href="{{ project.url | relative_url }}">{{ project.title }}</a></li>
   {% endunless %}
 {% endfor %}
+</ul>
+
+{% if site.blogs.size > 0 or site.posts.size > 0 %}
+<h2>Writing</h2>
+<ul>
+{% assign writing = site.blogs | concat: site.posts | sort: 'date' | reverse %}
+{% for entry in writing %}
+  {% unless entry.noindex or entry.sitemap == false %}
+  <li><a href="{{ entry.url | relative_url }}">{{ entry.title }}</a></li>
+  {% endunless %}
 {% endfor %}
+</ul>
+{% endif %}

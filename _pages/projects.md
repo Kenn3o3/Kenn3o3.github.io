@@ -1,6 +1,7 @@
 ---
-layout: archive
-title: "Projects"
+layout: research
+title: "Research & Projects"
+description: "Research and projects by Kenny Wong: visuotactile manipulation, continuous robot control, physics simulation, and quadruped navigation."
 permalink: /projects/
 ---
 

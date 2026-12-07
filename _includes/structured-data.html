@@ -1,0 +1,60 @@
+{% assign person_id = '/' | absolute_url | append: '#person' %}
+{% assign website_id = '/' | absolute_url | append: '#website' %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Person",
+      "@id": {{ person_id | jsonify }},
+      "name": {{ site.social.name | default: site.name | jsonify }},
+      "alternateName": {{ site.social.alternate_names | jsonify }},
+      "url": {{ '/' | absolute_url | jsonify }},
+      "image": {{ site.author.avatar | prepend: '/images/' | absolute_url | jsonify }},
+      "description": {{ site.description | jsonify }},
+      "affiliation": {"@type": "CollegeOrUniversity", "name": {{ site.author.employer | jsonify }}},
+      "sameAs": {{ site.social.links | jsonify }}
+    },
+    {
+      "@type": "WebSite",
+      "@id": {{ website_id | jsonify }},
+      "name": {{ site.title | jsonify }},
+      "alternateName": "Kenny Wong - Embodied AI and Robotics",
+      "url": {{ '/' | absolute_url | jsonify }},
+      "inLanguage": {{ site.locale | jsonify }},
+      "publisher": {"@id": {{ person_id | jsonify }}}
+    }{% if page.url == '/' %},
+    {
+      "@type": "ProfilePage",
+      "@id": {{ canonical_url | append: '#profile' | jsonify }},
+      "url": {{ canonical_url | jsonify }},
+      "name": {{ page.title | jsonify }},
+      "description": {{ seo_description | jsonify }},
+      "mainEntity": {"@id": {{ person_id | jsonify }}},
+      "isPartOf": {"@id": {{ website_id | jsonify }}}
+    }{% endif %}{% if page.scholarly and page.citation_authors %},
+    {
+      "@type": "ScholarlyArticle",
+      "@id": {{ canonical_url | append: '#article' | jsonify }},
+      "url": {{ canonical_url | jsonify }},
+      "headline": {{ page.title | jsonify }},
+      "name": {{ page.title | jsonify }},
+      "description": {{ seo_description | jsonify }},
+      "mainEntityOfPage": {{ canonical_url | jsonify }},
+      "author": [
+        {% for author_name in page.citation_authors %}
+        {"@type": "Person", "name": {{ author_name | jsonify }}{% if author_name == site.name or site.social.alternate_names contains author_name %}, "@id": {{ person_id | jsonify }}{% endif %}}{% unless forloop.last %},{% endunless %}
+        {% endfor %}
+      ]{% if page.citation_publication_date %},
+      "datePublished": {{ page.citation_publication_date | replace: '/', '-' | jsonify }}{% endif %}{% if page.last_modified_at %},
+      "dateModified": {{ page.last_modified_at | date: '%Y-%m-%d' | jsonify }}{% endif %}{% if page.citation_journal_title %},
+      "isPartOf": {"@type": "Periodical", "name": {{ page.citation_journal_title | jsonify }}}{% elsif page.citation_conference_title %},
+      "isPartOf": {"@type": "CreativeWork", "name": {{ page.citation_conference_title | jsonify }}}{% endif %}{% if page.citation_doi %},
+      "identifier": {"@type": "PropertyValue", "propertyID": "DOI", "value": {{ page.citation_doi | jsonify }}},
+      "sameAs": {{ page.citation_doi | prepend: 'https://doi.org/' | jsonify }}{% endif %}{% if page.citation_pdf_url %},
+      "encoding": {"@type": "MediaObject", "encodingFormat": "application/pdf", "contentUrl": {{ page.citation_pdf_url | absolute_url | jsonify }}}{% endif %}{% if seo_image %},
+      "image": {{ seo_image | jsonify }}{% endif %}
+    }{% endif %}
+  ]
+}
+</script>

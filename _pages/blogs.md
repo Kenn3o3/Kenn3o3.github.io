@@ -1,6 +1,7 @@
 ---
-layout: archive
-title: "Blogs"
+layout: research
+title: "Writing"
+description: "Notes and reflections from Kenny Wong on learning, university life, and research."
 permalink: /blogs/
 ---
 

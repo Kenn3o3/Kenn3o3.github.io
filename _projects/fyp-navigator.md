@@ -1,24 +1,29 @@
 ---
-layout: single
+layout: research
 title: "Embodied AI for Vision Language Navigation (VLN) with Quadruped Robots"
 authors: '<strong>Wong Lik Hang Kenny</strong>'
 venue: Final Year Project, CityUHK
+short_label: Quadruped navigation
+topics: [Vision-language navigation, Quadruped robots, Simulation]
 highlight_order: 1
 featured: true
+publication: true
+scholarly: false
 first_author: true
 collection: projects
 permalink: /projects/fyp-navigator
 excerpt: 'Advancing Vision-Language Navigation (VLN) with quadruped robots using Recurrent-VLN-Bert-Isaac and the VLN-Go2-Matterport dataset.'
 date: 2025-04-15
-thumbnail: /images/fyp-navigator/thumbnail.png
-paper_url: https://www.researchgate.net/publication/390799350_Advancing_Vision-Language_Navigation_for_Quadruped_Robots_A_Novel_Model_and_Dataset_for_Real-World_Applications
+thumbnail: /images/projects/fyp-navigator.webp
+thumbnail_alt: "Quadruped robot vision-language navigation project in a simulated indoor environment."
+paper_url: https://doi.org/10.13140/RG.2.2.34375.61601
 poster_url: /files/fyp-navigator/poster.pdf
 code_url: https://github.com/Kenn3o3/FYP-Navigator
 ---
 
 ## Links
 
-- **Paper**: [Advancing Vision-Language Navigation for Quadruped Robots](https://www.researchgate.net/publication/390799350_Advancing_Vision-Language_Navigation_for_Quadruped_Robots_A_Novel_Model_and_Dataset_for_Real-World_Applications)
+- **Paper**: [Advancing Vision-Language Navigation for Quadruped Robots](https://doi.org/10.13140/RG.2.2.34375.61601)
 - **Poster**: [Poster](/files/fyp-navigator/poster.pdf)
 - **Code**: [FYP-Navigator GitHub Repository](https://github.com/Kenn3o3/FYP-Navigator)
 - **Video**: [Presentation](https://youtu.be/NMEM2cgd7vw)
@@ -196,6 +201,8 @@ This project propels Embodied AI forward with Recurrent-VLN-Bert-Isaac and the V
 @article{wong2025advancing,
   title={Advancing Vision-Language Navigation for Quadruped Robots: A Novel Model and Dataset for Real-World Applications},
   author={WONG, Lik Hang Kenny},
-  year={2025}
+  year={2025},
+  doi={10.13140/RG.2.2.34375.61601},
+  url={https://doi.org/10.13140/RG.2.2.34375.61601}
 }
 ```

@@ -1,48 +1,60 @@
 ---
-layout: archive
-title: "CV"
+layout: research
+title: "Curriculum Vitae"
+description: "Kenny Wong's academic CV: MPhil research at CUHK, robot learning, visuotactile manipulation, education, teaching, and engineering experience."
 permalink: /cv/
-author_profile: true
+author_profile: false
 redirect_from:
   - /resume
 ---
 
-{% include base_path %}
 
-Education
-======
-* BSc, Computer Science, City University of Hong Kong, Aug 2021 - Jun 2025
+**Kenny Wong (Wong Lik Hang Kenny)** · MPhil student, Computer Science and Engineering, The Chinese University of Hong Kong
 
-Work experience
-======
+[Download academic CV (PDF)](/files/kenny-wong-cv.pdf) · [Email](mailto:klhwong3@outlook.com) · [Publications](/publications/)
 
-* time: to be updated
-  * to be updated
-  * Duties included: to be updated
-  * Supervisor: to be updated
-  
-Skills
-======
-* to be updated
+My research focuses on visual and tactile feedback for contact-rich manipulation and data-efficient policy adaptation. I am interested in robots that acquire and refine physical skills through real-world interaction.
 
-Publications
-======
-  <ul>{% for post in site.publications reversed %}
-    {% include archive-single-cv.html %}
-  {% endfor %}</ul>
-  
-Talks
-======
-  <ul>{% for post in site.talks reversed %}
-    {% include archive-single-talk-cv.html  %}
-  {% endfor %}</ul>
-  
-Teaching
-======
-  <ul>{% for post in site.teaching reversed %}
-    {% include archive-single-cv.html %}
-  {% endfor %}</ul>
-  
-Service and leadership
-======
-* Currently signed in to 43 different slack teams
+## Education
+
+- **MPhil, Computer Science and Engineering — The Chinese University of Hong Kong**<br>
+  Aug 2026–present · Supervisor: Prof. Qi Dou
+- **MSc, Computer Science — The Chinese University of Hong Kong**<br>
+  Aug 2025–Jul 2026 · GPA: 3.75/4.00 · Dean's List
+- **BSc, Computer Science — City University of Hong Kong**<br>
+  Aug 2021–Jun 2025 · Cum laude (top 15%) · Dean's List · CGPA: 3.70/4.30
+
+## Research and engineering
+
+**Visuotactile Robot Learning and Policy Deployment — CUHK, Prof. Qi Dou**<br>
+Nov 2025–present · MPhil researcher, previously student helper
+
+Built dual-Franka demonstration collection and policy deployment infrastructure with tactile sensing, synchronized cameras, and Quest VR teleoperation. Developed contact-rich manipulation environments in Isaac Lab with RGB-D and simulated tactile feedback. Investigating data-efficient policy adaptation with limited real-robot interaction.
+
+**Human-Centered Assistive Robotics — CUHK, Prof. Qi Dou**<br>
+Nov 2025–present · MPhil researcher, previously student helper
+
+Integrated speech interfaces, visual interaction affordances, and 3D human pose and mesh reconstruction for robotic assistance.
+
+**Language-Guided Quadruped Navigation — City University of Hong Kong**<br>
+2024–2025 · Final-year project
+
+Adapted a recurrent vision-language navigation model for a simulated Unitree Go2 and collected 869 expert trajectories. [Project and code](/projects/fyp-navigator)
+
+**Topological and Image-Goal Navigation — University of Tennessee, Knoxville**<br>
+Summer 2024 · REU–RECSEM
+
+Studied topological map-based memory for legged robot image-goal navigation using Habitat-Sim and Isaac Sim.
+
+## Teaching and industry
+
+- **Teaching Assistant, CSCI1130A&B (Java Programming), CUHK** — Fall 2026. Led tutorials, designed assignment test cases, and graded coursework.
+- **Student Programmer, The Bank of East Asia, Hong Kong** — Jul 2023–May 2024. Developed Java/SQL automation and testing tools for routine banking operations.
+
+## Honors and awards
+
+- Shanghai Commercial Bank Scholarship; InfoTech Job Market Driven Scholarship, 2024–25.
+- Second of 23 teams, WACV 2025 Elderly Action Recognition Challenge.
+- Top 5.4% worldwide, IEEEXtreme 18.0, 2024.
+
+The [full CV](/files/kenny-wong-cv.pdf) includes publication details and technical skills. Updated December 2026.

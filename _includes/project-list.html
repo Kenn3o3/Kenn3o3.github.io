@@ -1,25 +1,33 @@
-{% assign sorted_projects = site.projects | where: 'first_author', true | sort: 'highlight_order' | reverse %}
-<p class="project-list-note">First-author papers only.</p>
+{% assign sorted_projects = site.projects | sort: 'highlight_order' | reverse %}
+{% if include.publications_only %}{% assign sorted_projects = sorted_projects | where: 'publication', true %}{% endif %}
 <div class="project-list">
   {% for project in sorted_projects %}
-    <article class="project-card">
+    {% assign project_link = project.project_url | default: project.arxiv_url | default: project.paper_url | default: project.code_url %}
+    <article class="project-card" id="{{ project.slug | default: project.title | slugify }}">
       {% if project.thumbnail %}
-        <a class="project-thumb" href="{{ project.url | relative_url }}" tabindex="-1" aria-hidden="true">
-          <img src="{{ project.thumbnail | relative_url }}" alt="">
+        <a class="project-thumb" href="{{ project_link }}" target="_blank" rel="noopener">
+          <img src="{{ project.thumbnail | relative_url }}" alt="{{ project.thumbnail_alt | default: project.title | escape }}" loading="lazy" decoding="async" width="760" height="464">
         </a>
       {% endif %}
       <div class="project-body">
+        <p class="project-eyebrow">{% if project.short_label %}<span>{{ project.short_label }}</span>{% endif %}{% if project.venue %}{{ project.venue }}{% endif %}{% if project.first_author %}<span class="project-role">First author</span>{% endif %}</p>
         <h3 class="project-title">
-          <a href="{{ project.url | relative_url }}">{{ project.title }}</a>
+          <a href="{{ project_link }}" target="_blank" rel="noopener">{{ project.title }}</a>
         </h3>
         {% if project.authors %}
+          {% if project.authors_short %}
+          <details class="project-authors-details">
+            <summary class="project-authors">{{ project.authors_short }} <span class="project-authors-expand">All authors</span></summary>
+            <p class="project-authors">{{ project.authors }}</p>
+          </details>
+          {% else %}
           <p class="project-authors">{{ project.authors }}</p>
+          {% endif %}
         {% endif %}
         {% if project.excerpt %}
           <p class="project-excerpt">{{ project.excerpt }}</p>
         {% endif %}
         <p class="project-meta">
-          {% if project.venue %}<em class="project-venue">{{ project.venue }}</em>{% endif %}
           {% if project.date %}<span class="project-year">{{ project.date | date: "%Y" }}</span>{% endif %}
           <span class="project-links">
             {% if project.project_url %}<a href="{{ project.project_url }}" target="_blank" rel="noopener">Project</a>{% endif %}
@@ -27,6 +35,7 @@
             {% if project.arxiv_url %}<a href="{{ project.arxiv_url }}" target="_blank" rel="noopener">arXiv</a>{% endif %}
             {% if project.code_url %}<a href="{{ project.code_url }}" target="_blank" rel="noopener">Code</a>{% endif %}
             {% if project.poster_url %}<a href="{{ project.poster_url }}" target="_blank" rel="noopener">Poster</a>{% endif %}
+            {% if project.bibtex_url %}<a href="{{ project.bibtex_url | relative_url }}" download>BibTeX</a>{% endif %}
           </span>
         </p>
       </div>

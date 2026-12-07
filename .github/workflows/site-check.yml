@@ -1,0 +1,34 @@
+name: Site build and browser checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ruby/setup-ruby@ec02537da5712d66d4d50a0f33b7eb52773b5ed1
+        with:
+          ruby-version: '3.1'
+          bundler-cache: true
+      - name: Build with GitHub Pages dependencies
+        run: bundle exec jekyll build --destination _site
+      - name: Install isolated browser test dependency
+        run: npm install --prefix "$RUNNER_TEMP/site-qa" puppeteer@24.43.1
+      - name: Check metadata, links, responsive layout and interaction
+        run: NODE_PATH="$RUNNER_TEMP/site-qa/node_modules" node tests/site-browser.cjs
+      - name: Upload browser screenshots and report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: website-browser-checks
+          path: /tmp/kenny-site-browser-results/
+          if-no-files-found: warn

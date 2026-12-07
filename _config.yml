@@ -11,10 +11,10 @@ locale                   : "en-US"
 title                    : "Wong Lik Hang Kenny"
 title_separator          : "-"
 name                     : &name "Wong Lik Hang Kenny"
-description              : &description "Master's degree in Computer Science and Engineering at CUHK. Research in Embodied AI and Robotics."
-url                      : https://Kenn3o3.github.io # the base hostname & protocol for your site e.g. "https://mmistakes.github.io"
+description              : &description "Kenny Wong (Wong Lik Hang Kenny), MPhil student at CUHK with Prof. Qi Dou. Research in robot learning, visuotactile manipulation, and data-efficient policy adaptation."
+url                      : https://kenn3o3.github.io
 baseurl                  : "" # the subpath of your site, e.g. "/blog"
-repository               : "Kenn3o3.github.io"
+repository               : "Kenn3o3/Kenn3o3.github.io"
 
 # Site Author - The following control what appear as part of the author content on the side bar.
 #               If a field is blank the icon and link will not appear, otherwise it will be shown.
@@ -24,9 +24,9 @@ author:
   avatar           : "profile_pic.jpg"
   name             : "Wong Lik Hang Kenny"
   pronouns         : "he/him"
-  bio              : "Master's degree. Embodied AI and Robotics."
+  bio              : "MPhil student at CUHK. Robot learning and visuotactile manipulation."
   discord          : "wonglikhangkenny"
-  cv               : # URL
+  cv               : "/files/kenny-wong-cv.pdf"
   location         : "Hong Kong SAR"
   employer         : "The Chinese University of Hong Kong"
   uri              : # URL
@@ -84,8 +84,6 @@ publication_category:
   conferences:
     title: 'Conference Papers'
   preprints:
-    title: 'Preprint Papers'
-  preprints:
     title: 'Preprints'
 
 # Site Settings
@@ -135,18 +133,28 @@ yandex_site_verification :
 
 # Social Sharing
 twitter:
-  username               : &twitter
+  username               : &twitter kennywonglh
 facebook:
   username               :
   app_id                 :
   publisher              :
-og_image                 :  # Open Graph/Twitter default site image
+og_image                 : "/images/kenny-wong-research.png"
 # For specifying social profiles
 # - https://developers.google.com/structured-data/customize/social-profiles
 social:
-  type                   : # Person or Organization (defaults to Person)
-  name                   : # If the user or organization name differs from the site's name
-  links: # An array of links to social media profiles
+  type                   : Person
+  name                   : "Wong Lik Hang Kenny"
+  alternate_names:
+    - "Kenny Wong"
+    - "Kenny Wong Lik Hang"
+    - "Lik Hang Kenny Wong"
+    - "王力恒"
+  links:
+    - "https://scholar.google.com/citations?user=x0JaFVIAAAAJ"
+    - "https://orcid.org/0009-0004-3599-1649"
+    - "https://github.com/Kenn3o3"
+    - "https://www.linkedin.com/in/kennywlh"
+    - "https://x.com/kennywonglh"
 
 
 # Analytics
@@ -186,6 +194,13 @@ exclude:
   - package.json*
   - Rakefile
   - README
+  - README.md
+  - CONTRIBUTING.md
+  - Untitled
+  - auto.py
+  - markdown_generator
+  - talkmap.py
+  - talkmap.ipynb
   - tmp
   - tests
   - vendor

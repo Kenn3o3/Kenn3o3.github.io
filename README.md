@@ -1,54 +1,26 @@
-# Personal Website
+# Kenny Wong — research website
 
-Gemfile:
-```
-source 'https://rubygems.org'
+Source for https://kenn3o3.github.io/, built with Jekyll on GitHub Pages. The research design builds on Academic Pages / Minimal Mistakes; see `LICENSE`.
 
-group :jekyll_plugins do
-  gem 'jekyll'
-  gem 'jekyll-feed'
-  gem 'jekyll-sitemap'
-  gem 'jemoji'
-  gem 'webrick', '~> 1.8'
-end
+## Edit content
 
-gem 'github-pages'
-```
+- Homepage and current research: `_pages/about.md`.
+- Publications and projects: `_projects/*.md`; cards link directly to a project website or paper. `highlight_order` controls ordering. `publication: true` includes a card in the research list.
+- Publication links: `project_url`, `paper_url`, `arxiv_url`, `code_url`, `poster_url`, and `bibtex_url`. `authors_short` adds an expandable author list when needed.
+- Shared layout and design: `_layouts/research.html`, `_sass/_research.scss`.
+- CV: replace `files/kenny-wong-cv.pdf` and keep `_pages/cv.md` / homepage education in sync.
+- VISTA conference poster: `files/vista/vista-corl-2026-poster.pdf`; its web preview is `images/vista/poster-preview.webp`.
+- Identity, profiles, and search metadata: `_config.yml`, `_includes/seo.html`, `_includes/structured-data.html`.
 
-`jekyll serve -l -H localhost`
+Private application materials such as statements of purpose are not site assets. The source copy of `files/resume.pdf` is not part of this redesign.
 
-Template adapted from https://academicpages.github.io/
+## Preview and check
 
-
-
-For windows:
-
-1. Go to [RubyInstaller for Windows](https://rubyinstaller.org/) and download the Ruby+Devkit version (e.g., “Ruby x.x.x-x (x64) with Devkit”).
-
-2. Run the installer. When prompted, select the option to install the MSYS2 development toolchain (this is required to build certain Ruby gems).
-
-```
-gem install bundler
-gem install jekyll
-jekyll -v
-```
-
-Gemfile:
-```
-source 'https://rubygems.org'
-
-gem 'github-pages', group: :jekyll_plugins
-gem 'tzinfo-data', platforms: [:mingw, :mswin, :x64_mingw, :jruby]
-gem 'webrick', '~> 1.8'
-```
-
-```
+```sh
 bundle install
 bundle exec jekyll serve
 ```
 
-Note: Modify
+GitHub Pages builds the published site after a push to `main`. The Site checks workflow also builds Jekyll and checks the rendered pages at desktop and phone widths, preserving screenshots as a workflow artifact.
 
-_pages\about.md
-_config.yml (marked #change here)
-add a _pages/(projects).md
+`robots.txt` advertises the generated `sitemap.xml`. Template/demo pages are marked `noindex` and excluded from the sitemap. Search engines decide when to crawl and rank pages; metadata does not guarantee inclusion or a ranking.
