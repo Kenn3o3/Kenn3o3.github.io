@@ -42,7 +42,7 @@ async function main() {
     const page = await browser.newPage();
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
     page.on('pageerror', error => report.errors.push(error.message));
-    for (const route of ['/', '/publications/', '/projects/', '/cv/', '/projects/fafm', '/projects/vista', '/projects/mavla']) {
+    for (const route of ['/', '/publications/', '/projects/', '/cv/', '/projects/fafm', '/projects/vista']) {
       const response = await page.goto(origin + route, { waitUntil: 'networkidle0' });
       assert.equal(response.status(), 200, route + ' must load');
       const metadata = await page.evaluate(() => ({
@@ -60,7 +60,8 @@ async function main() {
       assert.equal(metadata.h1, 1, route + ' should have one H1');
       assert.ok(metadata.json.length, route + ' needs structured data');
       if (['/', '/publications/', '/projects/'].includes(route)) {
-        assert.equal(metadata.cards.length, 5, route + ' must include all five works');
+        assert.equal(metadata.cards.length, 4, route + ' must include the four public works');
+        assert.ok(metadata.cards.every(card => !card.text.includes('Cooperative Multi-Agent')), 'Unpublished work must stay hidden');
         assert.ok(metadata.cards.every(card => !card.href.startsWith(origin)), 'Card titles should link directly to research resources');
         const fyp = metadata.cards.find(card => card.text.includes('Quadruped'));
         assert.ok(fyp && fyp.href.includes('10.13140/RG.2.2.34375.61601'), 'FYP title should use the correct DOI');
@@ -105,6 +106,12 @@ async function main() {
       assert.equal(response.status, 200, resource + ' must be available');
       await response.arrayBuffer();
     }
+    for (const hidden of ['/projects/mavla', '/files/mavla/mavla.bib', '/images/projects/mavla-method.webp']) {
+      const response = await fetch(origin + hidden);
+      assert.equal(response.status, 404, hidden + ' must not be published');
+    }
+    const sitemap = await fetch(origin + '/sitemap.xml').then(response => response.text());
+    assert.ok(!sitemap.includes('mavla'), 'Unpublished work must not appear in the sitemap');
     assert.deepEqual(report.errors, [], 'Unexpected browser JavaScript errors');
     report.passed = true;
   } catch (error) {

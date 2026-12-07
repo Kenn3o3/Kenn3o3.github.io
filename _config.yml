@@ -203,6 +203,10 @@ exclude:
   - talkmap.ipynb
   - tmp
   - tests
+  - _projects/mavla.md
+  - files/mavla
+  - images/projects/mavla-method.webp
+  - images/institutions/SOURCES.md
   - vendor
 keep_files:
   - .git

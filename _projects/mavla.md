@@ -7,8 +7,10 @@ venue: Preprint · Under review
 short_label: Multi-agent VLA
 topics: [Multi-robot cooperation, Reinforcement learning, Vision-language-action]
 highlight_order: 2
-featured: true
-publication: true
+published: false
+featured: false
+publication: false
+sitemap: false
 first_author: false
 collection: projects
 permalink: /projects/mavla

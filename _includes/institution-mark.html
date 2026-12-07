@@ -1,0 +1,7 @@
+{% case include.institution %}
+  {% when 'cuhk' %}{% assign institution_name = 'The Chinese University of Hong Kong' %}{% assign institution_url = 'https://www.cuhk.edu.hk/' %}{% assign institution_image = '/images/institutions/cuhk.png' %}
+  {% when 'cityu' %}{% assign institution_name = 'City University of Hong Kong' %}{% assign institution_url = 'https://www.cityu.edu.hk/' %}{% assign institution_image = '/images/education/cityuhk.jpg' %}
+  {% when 'utk' %}{% assign institution_name = 'University of Tennessee, Knoxville' %}{% assign institution_url = 'https://www.utk.edu/' %}{% assign institution_image = '/images/institutions/utk.png' %}
+  {% when 'bea' %}{% assign institution_name = 'The Bank of East Asia' %}{% assign institution_url = 'https://www.hkbea.com/' %}{% assign institution_image = '/images/institutions/bea.png' %}
+{% endcase %}
+<a class="institution-mark institution-mark--{{ include.institution }}" href="{{ institution_url }}" aria-label="{{ institution_name }} official website"><img src="{{ institution_image | relative_url }}" alt="" width="{% if include.institution == 'bea' %}104{% else %}40{% endif %}" height="{% if include.institution == 'bea' %}21{% else %}40{% endif %}" loading="lazy" decoding="async"></a>

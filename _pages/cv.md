@@ -11,9 +11,9 @@ redirect_from:
 
 **Kenny Wong (Wong Lik Hang Kenny)** · MPhil student, Computer Science and Engineering, The Chinese University of Hong Kong
 
-[Download academic CV (PDF)](/files/kenny-wong-cv.pdf) · [Email](mailto:klhwong3@outlook.com) · [Publications](/publications/)
+[Download academic CV (PDF)](/files/kenny-wong-cv.pdf) · [Email](mailto:klhwong3@outlook.com) · [X / Twitter](https://x.com/kennywonglh) · [Publications](/publications/)
 
-My research focuses on visual and tactile feedback for contact-rich manipulation and data-efficient policy adaptation. I am interested in robots that acquire and refine physical skills through real-world interaction.
+My research aims to develop “persistent” and “generalist” robots that continually learn and adapt through real-world interaction. I focus on two complementary challenges: grounding contact-rich manipulation in visual and tactile feedback, and enabling data-efficient policy adaptation through imitation and reinforcement learning. In the long term, I am interested in integrating these capabilities with vision-language-action (VLA) models/agents to enable robots to acquire and refine physical skills across novel tasks and environments.
 
 ## Education
 
