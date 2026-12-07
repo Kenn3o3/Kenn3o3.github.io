@@ -1,8 +1,8 @@
 ---
 layout: research
 permalink: /
-title: "Kenny Wong | Robot Learning & Embodied AI at CUHK"
-description: "Kenny Wong, MPhil researcher at CUHK with Qi Dou. Robot learning, visual-tactile perception, and data-efficient manipulation. Publications, code and CV."
+title: "Kenny Wong (Wong Lik Hang Kenny) – Robot Learning at CUHK"
+description: "Kenny Wong (Wong Lik Hang Kenny) studies robot learning at The Chinese University of Hong Kong. Find his publications, code, and CV."
 author_profile: false
 redirect_from:
   - /about/
@@ -13,11 +13,11 @@ redirect_from:
   <div class="profile-copy">
     <h1 id="home-title">Kenny Wong <span lang="zh">王力恒</span></h1>
     <p class="profile-role">MPhil in Computer Science and Engineering · The Chinese University of Hong Kong</p>
-    <p>I am an MPhil student at CUHK, supervised by <a href="https://www.cse.cuhk.edu.hk/~qdou/">Prof. Qi Dou</a>. My research focuses on <strong>visuotactile robot learning</strong> and <strong>data-efficient manipulation</strong>, with an interest in how robots can adapt physical skills across tasks through interaction.</p>
+    <p>I’m Kenny Wong (Wong Lik Hang Kenny), an MPhil student at CUHK, supervised by <a href="https://www.cse.cuhk.edu.hk/~qdou/">Prof. Qi Dou</a>. My research focuses on <strong>visuotactile robot learning</strong> and <strong>data-efficient manipulation</strong>, with an interest in how robots can adapt physical skills across tasks through interaction.</p>
     <p>I received my MSc in Computer Science from CUHK in 2026 and my BSc in Computer Science from City University of Hong Kong in 2025. My work spans equivariant policies, continuous action generation, and vision-language-action models.</p>
     <div class="profile-links"><a href="mailto:klhwong3@outlook.com">Email</a><a href="{{ site.author.googlescholar }}">Google Scholar</a><a href="https://github.com/Kenn3o3">GitHub</a><a href="https://x.com/kennywonglh">X / Twitter</a><a href="https://orcid.org/0009-0004-3599-1649">ORCID</a><a href="https://www.linkedin.com/in/kennywlh">LinkedIn</a><a href="{{ '/files/kenny-wong-cv.pdf' | relative_url }}">CV [PDF]</a><a href="#research-interests">Research interests ↓</a></div>
   </div>
-  <figure class="profile-photo"><img src="{{ '/images/profile_pic.jpg' | relative_url }}" width="150" height="170" alt="Kenny Wong"><figcaption>Wong Lik Hang Kenny</figcaption></figure>
+  <figure class="profile-photo"><img src="{{ '/images/profile_pic.jpg' | relative_url }}" width="150" height="170" alt="Kenny Wong"></figure>
 </section>
 
 <figure class="experiment-banner" aria-label="Robot manipulation and tactile sensing experiments">

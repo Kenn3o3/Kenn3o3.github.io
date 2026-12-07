@@ -1,6 +1,6 @@
 # Kenny Wong — research website
 
-Source for https://kenn3o3.github.io/, built with Jekyll on GitHub Pages. The research design builds on Academic Pages / Minimal Mistakes; see `LICENSE`.
+[Kenny Wong (Wong Lik Hang Kenny)](https://kenn3o3.github.io/) is an MPhil student researching robot learning at The Chinese University of Hong Kong. This repository builds his academic homepage with Jekyll on GitHub Pages. The research design builds on Academic Pages / Minimal Mistakes; see `LICENSE`.
 
 ## Edit content
 
