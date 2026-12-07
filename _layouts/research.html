@@ -7,24 +7,20 @@ layout: compress
 <body class="research-site{% if page.url == '/' %} home-page{% endif %}">
 <a class="skip-to-content" href="#main">Skip to content</a>
 <header class="research-header">
-  <a class="research-brand" href="{{ '/' | relative_url }}" aria-label="Kenny Wong home">KW<span aria-hidden="true">.</span></a>
+  <a class="site-name" href="{{ '/' | relative_url }}">Kenny Wong</a>
   <nav aria-label="Main navigation">
     <a href="{{ '/' | relative_url }}"{% if page.url == '/' %} aria-current="page"{% endif %}>About</a>
-    <a href="{{ '/publications/' | relative_url }}"{% if page.url == '/publications/' %} aria-current="page"{% endif %}>Research</a>
+    <a href="{{ '/publications/' | relative_url }}"{% if page.url == '/publications/' %} aria-current="page"{% endif %}>Publications</a>
     <a href="{{ '/projects/' | relative_url }}"{% if page.url == '/projects/' %} aria-current="page"{% endif %}>Projects</a>
     <a href="{{ '/blogs/' | relative_url }}"{% if page.url == '/blogs/' %} aria-current="page"{% endif %}>Writing</a>
-    <a class="nav-cv" href="{{ '/files/kenny-wong-cv.pdf' | relative_url }}">CV <span aria-hidden="true">↗</span></a>
+    <a href="{{ '/files/kenny-wong-cv.pdf' | relative_url }}">CV ↗</a>
   </nav>
 </header>
 <main id="main" class="research-main page__content">
-  {% unless page.url == '/' %}<header class="interior-heading"><p class="section-kicker">Kenny Wong · CUHK</p><h1>{{ page.title }}</h1></header>{% endunless %}
+  {% unless page.url == '/' %}<header class="interior-heading"><h1>{{ page.title }}</h1></header>{% endunless %}
   {{ content }}
 </main>
-<footer class="research-footer">
-  <div><p class="section-kicker">Let's connect</p><h2>Better robots, together.</h2><a class="contact-email" href="mailto:klhwong3@outlook.com">klhwong3@outlook.com <span aria-hidden="true">↗</span></a></div>
-  <div class="footer-links"><a href="{{ site.author.googlescholar }}">Google Scholar ↗</a><a href="https://github.com/Kenn3o3">GitHub ↗</a><a href="https://www.linkedin.com/in/kennywlh">LinkedIn ↗</a><a href="https://orcid.org/0009-0004-3599-1649">ORCID ↗</a></div>
-  <p class="footer-credit">© {{ site.time | date: '%Y' }} Kenny Wong · Hong Kong SAR</p>
-</footer>
-{% if page.url == '/' %}<script src="{{ '/assets/js/tactile.min.js' | relative_url }}" defer></script>{% endif %}
+<footer class="research-footer"><span>© {{ site.time | date: '%Y' }} Kenny Wong · CUHK</span><span><a href="mailto:klhwong3@outlook.com">klhwong3@outlook.com</a><a href="{{ '/sitemap/' | relative_url }}">Sitemap</a></span></footer>
+{% if page.url == '/' %}<script src="{{ '/assets/js/research-banner.js' | relative_url }}" defer></script>{% endif %}
 </body>
 </html>

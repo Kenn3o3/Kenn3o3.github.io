@@ -71,6 +71,7 @@ async function main() {
     for (const width of [1440, 390, 320]) {
       await page.setViewport({ width, height: width === 1440 ? 1000 : 844, deviceScaleFactor: 1 });
       await page.goto(origin, { waitUntil: 'networkidle0' });
+      assert.ok(await page.$eval('link[rel="stylesheet"]', el => new URL(el.href).origin === location.origin), 'Preview must use the built stylesheet');
       await loadImages(page);
       await page.screenshot({ path: path.join(output, `home-${width}-viewport.png`) });
       await page.screenshot({ path: path.join(output, `home-${width}-full.png`), fullPage: true });
@@ -84,21 +85,22 @@ async function main() {
       assert.ok(layout.scrollWidth <= width + 2, `Horizontal overflow at ${width}px: ${JSON.stringify(layout.overflow)}`);
       assert.deepEqual(layout.brokenImages, [], `Broken images at ${width}px`);
 
-      const study = await page.$('#tactile-study');
-      await study.scrollIntoView();
-      await page.waitForSelector('.tactile-study.is-ready', { timeout: 15000 });
-      await page.click('[data-shape="cube"]');
-      assert.equal(await page.$eval('[data-shape="cube"]', el => el.getAttribute('aria-pressed')), 'true');
-      await page.$eval('#grasp-force', el => { el.value = '80'; el.dispatchEvent(new Event('input', { bubbles: true })); });
-      assert.equal(await page.$eval('#grasp-force-value', el => el.value), '80%');
-      await page.click('.grasp-action');
-      await page.waitForFunction(() => document.querySelector('#tactile-study').dataset.contact === 'true');
-      await page.screenshot({ path: path.join(output, `touch-${width}.png`) });
-      await page.click('.grasp-action');
-      await page.waitForFunction(() => document.querySelector('#tactile-study').dataset.contact === 'false');
-      report.interactions.push({ width, shape: 'cube', force: '80%', grasp: true, release: true });
+      const banner = await page.$('.experiment-banner');
+      await banner.scrollIntoView();
+      assert.equal(await page.$eval('.banner-toggle', el => el.getAttribute('aria-pressed')), 'false');
+      await page.click('.banner-toggle');
+      await page.waitForFunction(() => {
+        const video = document.querySelector('.experiment-banner video');
+        return !video.paused && video.currentTime > 0;
+      });
+      await page.click('.banner-toggle');
+      assert.equal(await page.$eval('.experiment-banner video', el => el.paused), true);
+      assert.equal(await page.$('.research-brand'), null, 'No initials logo');
+      assert.equal(await page.$('#tactile-study'), null, 'Removed standalone interactive sketch');
+      report.interactions.push({ width, bannerPlay: true, bannerPause: true });
+
     }
-    for (const resource of ['/files/vista/vista-corl-2026-poster.pdf', '/files/kenny-wong-cv.pdf', '/files/vista/usb-insertion.mp4', '/robots.txt', '/sitemap.xml']) {
+    for (const resource of ['/files/vista/vista-corl-2026-poster.pdf', '/files/kenny-wong-cv.pdf', '/files/research/banner.mp4', '/robots.txt', '/sitemap.xml']) {
       const response = await fetch(origin + resource);
       assert.equal(response.status, 200, resource + ' must be available');
       await response.arrayBuffer();

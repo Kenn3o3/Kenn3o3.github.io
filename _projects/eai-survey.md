@@ -5,7 +5,7 @@ authors: '<strong>Lik Hang Kenny Wong</strong>, Xueyang Kang, Kaixin Bai, Jianwe
 venue: ACM Computing Surveys (CSUR)
 short_label: Simulator survey
 topics: [Embodied AI, Simulation, Navigation]
-highlight_order: 3
+highlight_order: 4
 featured: true
 publication: true
 first_author: true

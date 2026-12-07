@@ -6,7 +6,7 @@ authors_short: 'Jianing Guo, Fangzheng Chen, Zihao Mao, <strong>Wong Lik Hang Ke
 venue: NeurIPS 2026
 short_label: FAFM
 topics: [Flow matching, Continuous control, Vision-language-action]
-highlight_order: 5
+highlight_order: 3
 featured: true
 publication: true
 first_author: false

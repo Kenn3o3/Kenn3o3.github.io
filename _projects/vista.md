@@ -5,7 +5,7 @@ authors: '<strong>Lik Hang Kenny Wong</strong>, Yiyao Ma, Xiu-Shen Wei, Zelong T
 venue: Conference on Robot Learning (CoRL 2026)
 short_label: VISTA
 topics: [Visuotactile learning, Equivariance, Manipulation]
-highlight_order: 4
+highlight_order: 5
 featured: true
 publication: true
 first_author: true

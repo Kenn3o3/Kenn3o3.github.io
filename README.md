@@ -24,3 +24,5 @@ bundle exec jekyll serve
 GitHub Pages builds the published site after a push to `main`. The Site checks workflow also builds Jekyll and checks the rendered pages at desktop and phone widths, preserving screenshots as a workflow artifact.
 
 `robots.txt` advertises the generated `sitemap.xml`. Template/demo pages are marked `noindex` and excluded from the sitemap. Search engines decide when to crawl and rank pages; metadata does not guarantee inclusion or a ranking.
+
+The homepage uses compact academic publication rows, a background experiment strip with opt-in playback, and a sidebar for news and academic background. Banner media lives in `files/research/` and `images/research/`; it is generic experimental footage, not a labeled VISTA evaluation.
