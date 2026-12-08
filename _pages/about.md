@@ -20,11 +20,12 @@ redirect_from:
   <figure class="profile-photo"><img src="{{ '/images/profile_pic.jpg' | relative_url }}" width="150" height="170" alt="Kenny Wong"></figure>
 </section>
 
-<figure class="experiment-banner" aria-label="Four robot manipulation tasks, each with synchronized RGB and tactile views">
-  <div class="banner-panel"><video muted loop playsinline preload="metadata" poster="{{ '/images/research/task-jar.webp' | relative_url }}" aria-hidden="true" tabindex="-1"><source src="{{ '/files/research/task-jar.mp4' | relative_url }}" type="video/mp4"></video><div class="banner-view-labels" aria-hidden="true"><span>RGB</span><span>Tactile</span></div><span class="banner-task">Unscrew jar <small>2×</small></span></div>
-  <div class="banner-panel"><video muted loop playsinline preload="metadata" poster="{{ '/images/research/task-usb.webp' | relative_url }}" aria-hidden="true" tabindex="-1"><source src="{{ '/files/research/task-usb.mp4' | relative_url }}" type="video/mp4"></video><div class="banner-view-labels" aria-hidden="true"><span>RGB</span><span>Tactile</span></div><span class="banner-task">Insert USB</span></div>
-  <div class="banner-panel"><video muted loop playsinline preload="metadata" poster="{{ '/images/research/task-pencil.webp' | relative_url }}" aria-hidden="true" tabindex="-1"><source src="{{ '/files/research/task-pencil.mp4' | relative_url }}" type="video/mp4"></video><div class="banner-view-labels" aria-hidden="true"><span>RGB</span><span>Tactile</span></div><span class="banner-task">Insert pencil</span></div>
-  <div class="banner-panel"><video muted loop playsinline preload="metadata" poster="{{ '/images/research/task-erasing.webp' | relative_url }}" aria-hidden="true" tabindex="-1"><source src="{{ '/files/research/task-erasing.mp4' | relative_url }}" type="video/mp4"></video><div class="banner-view-labels" aria-hidden="true"><span>RGB</span><span>Tactile</span></div><span class="banner-task">Erase drawing</span></div>
+<figure class="experiment-banner" aria-label="Vision and tactile sensing across robot manipulation demonstrations">
+  <div class="banner-panel"><video muted loop playsinline preload="metadata" poster="{{ '/images/research/task-jar.webp' | relative_url }}" aria-hidden="true" tabindex="-1"><source src="{{ '/files/research/task-jar.mp4' | relative_url }}" type="video/mp4"></video></div>
+  <div class="banner-panel"><video muted loop playsinline preload="metadata" poster="{{ '/images/research/task-usb.webp' | relative_url }}" aria-hidden="true" tabindex="-1"><source src="{{ '/files/research/task-usb.mp4' | relative_url }}" type="video/mp4"></video></div>
+  <div class="banner-panel"><video muted loop playsinline preload="metadata" poster="{{ '/images/research/task-pencil.webp' | relative_url }}" aria-hidden="true" tabindex="-1"><source src="{{ '/files/research/task-pencil.mp4' | relative_url }}" type="video/mp4"></video></div>
+  <div class="banner-panel"><video muted loop playsinline preload="metadata" poster="{{ '/images/research/task-erasing.webp' | relative_url }}" aria-hidden="true" tabindex="-1"><source src="{{ '/files/research/task-erasing.mp4' | relative_url }}" type="video/mp4"></video></div>
+  <figcaption class="banner-caption">Vision <span aria-hidden="true">×</span> Tactile</figcaption>
 </figure>
 
 <div class="academic-columns">

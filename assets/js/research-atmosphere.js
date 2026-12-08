@@ -7,7 +7,9 @@
 
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
+  const wideLayout = matchMedia('(min-width: 1101px)');
   const points = [];
+  const density = 2.4;
   let seed = 714203;
   const random = () => {
     seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
@@ -16,10 +18,10 @@
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
   function point(x, y, z, figure, detail = 0) {
-    points.push({ x, y, z, figure, detail, phase: random() * Math.PI * 2, size: .56 + random() * .66 });
+    points.push({ x, y, z, figure, detail, phase: random() * Math.PI * 2, size: .30 + random() * .34 });
   }
   function ellipsoid(center, radius, count, figure, detail = 0) {
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < Math.ceil(count * density); i++) {
       const latitude = random() * 2 - 1;
       const longitude = random() * Math.PI * 2;
       const circle = Math.sqrt(1 - latitude * latitude);
@@ -36,7 +38,7 @@
     const normalLength = Math.hypot(axis[0], axis[1]) || 1;
     const normal = [-axis[1] / normalLength, axis[0] / normalLength, 0];
     const side = [-axis[2] * normal[1], axis[2] * normal[0], axis[0] * normal[1] - axis[1] * normal[0]];
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < Math.ceil(count * density); i++) {
       const along = random(), angle = random() * Math.PI * 2;
       const taper = .73 + .27 * Math.sin(Math.PI * along);
       const radial = radius * taper * (random() < .85 ? 1 : Math.sqrt(random()));
@@ -46,7 +48,7 @@
     }
   }
   function box(center, size, count, figure, detail = 0) {
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < Math.ceil(count * density); i++) {
       const p = [random() - .5, random() - .5, random() - .5];
       const side = Math.floor(random() * 3);
       p[side] = random() < .5 ? -.5 : .5;
@@ -56,7 +58,7 @@
   function robotSegment(start, end, width, count) {
     const dx = end[0] - start[0], dy = end[1] - start[1];
     const length = Math.hypot(dx, dy), nx = -dy / length, ny = dx / length;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < Math.ceil(count * density); i++) {
       const along = .08 + random() * .84;
       let across = (random() - .5) * width, depth = (random() - .5) * width * .9;
       if (random() < .5) across = (random() < .5 ? -.5 : .5) * width;
@@ -112,34 +114,28 @@
   });
 
   const stars = Array.from({ length: 65 }, (_, i) => ({
-    x: random(), y: random(), radius: .35 + random() * .7,
+    x: random(), y: random(), radius: .3 + random() * .5,
     phase: random() * Math.PI * 2, cross: i % 15 === 0
   }));
   let width = 0, height = 0, visible = false, frame = 0, lastFrame = 0;
   let clock = 0, previousTime = 0, pointer = null, yaw = 0, pitch = 0;
   let focus = '', accent = 0;
-  const palette = { neutral: [76, 116, 174], warm: [121, 114, 189], tactile: [56, 139, 165] };
 
   function draw(time) {
     if (!width || !height) return;
+    context.globalAlpha = 1;
     context.clearRect(0, 0, width, height);
-    const compact = width < 650;
+    const compact = !wideLayout.matches;
     const region = Math.min(compact ? 218 : 220, width * (compact ? .68 : .42));
     const scale = Math.min(region / 2.06, height / 2.28);
-    const centerX = width - region * .49;
-    const centerY = height * .51;
+    const centerX = compact ? width / 2 : width - region * .49;
+    const centerY = height / 2;
     const moving = !reduced.matches;
     const desiredYaw = moving ? Math.sin(time * .00013) * .09 + (pointer ? (pointer.x / width - .5) * .14 : 0) : -.035;
     const desiredPitch = moving && pointer ? (pointer.y / height - .5) * .04 : 0;
     yaw += (desiredYaw - yaw) * .055; pitch += (desiredPitch - pitch) * .055;
     accent += ((focus ? 1 : 0) - accent) * (moving ? .09 : 1);
     const breathing = moving ? 1 + Math.sin(time * .0007) * .006 : 1;
-    const color = /tact|feedback|contact|sens/i.test(focus) ? palette.tactile : /learn|adapt|demo|persist/i.test(focus) ? palette.warm : palette.neutral;
-
-    const halo = context.createRadialGradient(centerX, centerY * .83, 8, centerX, centerY, region * .7);
-    halo.addColorStop(0, `rgba(${color.join(',')},${.047 + accent * .026})`);
-    halo.addColorStop(1, 'rgba(255,255,255,0)');
-    context.fillStyle = halo; context.fillRect(0, 0, width, height);
 
     stars.forEach(star => {
       const rightness = star.x * star.x;
@@ -147,7 +143,7 @@
       const x = star.x * width + drift * 2;
       const y = star.y * height + (moving ? Math.cos(time * .0002 + star.phase) * 2 : 0);
       const opacity = (.075 + rightness * .19) * (moving ? .8 + Math.sin(time * .0008 + star.phase) * .2 : 1);
-      context.strokeStyle = context.fillStyle = `rgba(113,137,187,${opacity})`;
+      context.strokeStyle = context.fillStyle = `rgba(225,225,225,${opacity})`;
       if (star.cross && rightness > .25) {
         const radius = 2.1 + star.radius;
         context.lineWidth = .65; context.beginPath();
@@ -159,8 +155,12 @@
     });
 
     const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-    const step = compact ? 2 : 1;
-    for (let index = 0; index < points.length; index += step) {
+    const figureColors = [232 + accent * 15, 245 + accent * 10].map(value => {
+      const luminance = Math.round(value);
+      return `rgb(${luminance},${luminance},${luminance})`;
+    });
+    let activeFigure = -1;
+    for (let index = 0; index < points.length; index++) {
       const p = points[index];
       const x = p.x * cy + p.z * sy, depth = p.z * cy - p.x * sy;
       const y = p.y * cp - depth * sp;
@@ -174,14 +174,14 @@
           px += dx / distance * push; py += dy / distance * push;
         }
       }
-      const front = clamp(.6 - depth, .28, .88);
+      const front = clamp((.23 - depth) / .46, 0, 1);
       const shimmer = moving ? .94 + Math.sin(time * .001 + p.phase) * .06 : 1;
-      const opacity = clamp((.20 + front * .44 + accent * .11 + p.detail * .1) * shimmer, 0, .87);
-      const tint = p.figure ? color : [100 + accent * 12, 121, 166 + accent * 11];
-      context.fillStyle = `rgba(${tint.map(Math.round).join(',')},${opacity.toFixed(3)})`;
-      const radius = (p.size + p.detail * .17) * (compact ? .9 : 1);
+      context.globalAlpha = clamp((.26 + front * .72 + accent * .10 + p.detail * .11) * shimmer, 0, .98);
+      if (activeFigure !== p.figure) { activeFigure = p.figure; context.fillStyle = figureColors[p.figure]; }
+      const radius = p.size + p.detail * .12;
       context.beginPath(); context.arc(px, py, radius, 0, Math.PI * 2); context.fill();
     }
+    context.globalAlpha = 1;
     canvas.dataset.ready = 'true';
   }
 
@@ -190,7 +190,9 @@
     if (reduced.matches || !visible || document.hidden) { update(); return; }
     if (now - lastFrame >= 1000 / 30) {
       if (previousTime) clock += Math.min(now - previousTime, 80);
-      previousTime = now; lastFrame = now; draw(clock);
+      previousTime = now;
+      lastFrame = now - ((now - lastFrame) % (1000 / 30));
+      draw(clock);
     }
     if (visible && !document.hidden && !reduced.matches) frame = requestAnimationFrame(tick);
   }
@@ -203,7 +205,8 @@
   function resize() {
     const bounds = wrapper.getBoundingClientRect();
     width = bounds.width; height = bounds.height;
-    const ratio = Math.min(devicePixelRatio || 1, 2);
+    // Supersample even ordinary displays so subpixel particles retain crisp edges.
+    const ratio = clamp(devicePixelRatio || 1, 2, 3);
     canvas.width = Math.max(1, Math.round(width * ratio));
     canvas.height = Math.max(1, Math.round(height * ratio));
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -232,6 +235,7 @@
   wrapper.addEventListener('focusin', event => setFocus(emphasis(event.target)?.dataset.researchFocus));
   wrapper.addEventListener('focusout', event => setFocus(emphasis(event.relatedTarget)?.dataset.researchFocus));
   reduced.addEventListener('change', () => { pointer = null; update(); });
+  wideLayout.addEventListener('change', resize);
   document.addEventListener('visibilitychange', update);
   window.addEventListener('pagehide', () => { visible = false; update(); });
   window.addEventListener('pageshow', () => {

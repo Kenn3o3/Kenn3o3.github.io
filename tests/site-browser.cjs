@@ -55,17 +55,33 @@ async function checkBannerGrid(page, width) {
     return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, label: el.textContent };
   }));
   assert.equal(panels.length, 4, 'Banner should show four robot tasks');
-  assert.ok(panels.every(panel => /RGB/i.test(panel.label) && /tactile/i.test(panel.label)), 'Each task should label its paired RGB and tactile views');
+  assert.equal(await page.$('.experiment-banner .banner-task'), null, 'The continuous banner should not display task names');
+  assert.equal(await page.$('.experiment-banner .banner-view-labels'), null, 'The continuous banner should not repeat labels per panel');
+  const captions = await page.$$eval('.experiment-banner figcaption.banner-caption', elements => elements.map(el => el.textContent));
+  assert.equal(captions.length, 1, 'The continuous banner should have one shared caption');
+  assert.ok(/vision/i.test(captions[0]) && /tactile/i.test(captions[0]), 'The shared banner caption should identify Vision and Tactile');
   assert.ok(Math.max(...panels.map(panel => panel.width)) - Math.min(...panels.map(panel => panel.width)) <= 1, 'Task panels must have equal widths');
   const columns = width > 760 ? 4 : 2;
   for (let i = 1; i < columns; i++) {
-    assert.ok(panels[i - 1].right <= panels[i].left + 1 && Math.abs(panels[i].top - panels[0].top) <= 1, 'Task panels should align within the first row');
+    assert.ok(Math.abs(panels[i - 1].right - panels[i].left) <= 1 && Math.abs(panels[i].top - panels[0].top) <= 1, 'Banner panels should meet without gaps within the first row');
   }
   if (columns === 2) {
-    assert.ok(panels[2].top >= panels[0].bottom - 1 && Math.abs(panels[2].top - panels[3].top) <= 1, 'Mobile banner should have two aligned rows');
+    assert.ok(Math.abs(panels[2].top - panels[0].bottom) <= 1 && Math.abs(panels[2].top - panels[3].top) <= 1, 'Mobile banner rows should meet without gaps');
+    assert.ok(Math.abs(panels[2].right - panels[3].left) <= 1, 'Mobile banner panels should meet without a gap in the second row');
     assert.ok(Math.abs(panels[0].left - panels[2].left) <= 1 && Math.abs(panels[1].left - panels[3].left) <= 1, 'Mobile banner columns should align');
   }
   return panels;
+}
+
+async function checkCanvasResolution(page) {
+  await page.waitForSelector('canvas.research-stars[data-ready="true"]');
+  const resolution = await page.$eval('canvas.research-stars', canvas => {
+    const rect = canvas.getBoundingClientRect();
+    return { devicePixelRatio, cssWidth: rect.width, cssHeight: rect.height, backingWidth: canvas.width, backingHeight: canvas.height };
+  });
+  assert.ok(resolution.cssWidth > 0 && resolution.cssHeight > 0, 'Decorative canvas should occupy its research area');
+  assert.ok(resolution.backingWidth >= resolution.cssWidth * 2 - 1 && resolution.backingHeight >= resolution.cssHeight * 2 - 1, 'Research canvas should retain at least 2× backing resolution');
+  (report.canvasResolution ||= []).push(resolution);
 }
 
 async function checkResearchProse(page, expected) {
@@ -76,6 +92,7 @@ async function checkResearchProse(page, expected) {
   assert.equal(paragraphs.length, 2, 'Both original research paragraphs should be present');
   assert.ok(paragraphs.every(paragraph => paragraph.visible && paragraph.text), 'Both research paragraphs must stay visible');
   const text = paragraphs.map(paragraph => paragraph.text);
+  assert.ok(text.every(paragraph => !paragraph.includes('As an MPhil student')), 'Research prose should start directly without repeating the profile introduction');
   if (expected) assert.deepEqual(text, expected, 'Interaction must not replace or hide research prose');
   assert.equal(await page.$('#research-interests [role="tablist"]'), null, 'Research text should not use tabs');
   assert.equal(await page.$('#research-interests .topic-panel'), null, 'Research text should not use hidden panels');
@@ -167,6 +184,7 @@ async function main() {
       await page.$eval('.research-atmosphere', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
       await page.waitForSelector('canvas.research-stars[data-ready="true"]');
       assert.equal(await page.$eval('canvas.research-stars', el => el.getAttribute('aria-hidden')), 'true', 'Research canvas must be decorative');
+      if (width === 1440) await checkCanvasResolution(page);
       await page.waitForFunction(() => document.querySelector('.research-atmosphere').dataset.motion === 'reduced');
       const pointer = await page.$eval('.research-atmosphere', el => {
         const rect = el.getBoundingClientRect();
@@ -224,6 +242,13 @@ async function main() {
       await page.screenshot({ path: path.join(output, `home-${width}-full.png`), fullPage: true });
 
     }
+    // Check crisp canvas backing at both standard and high-density desktop DPRs.
+    await page.setViewport({ width: 1440, height: 1000, deviceScaleFactor: 2 });
+    await page.goto(origin, { waitUntil: 'networkidle0' });
+    await checkCanvasResolution(page);
+    await checkResearchProse(page, researchParagraphs);
+    await page.$eval('.research-atmosphere', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await page.$('.research-atmosphere').then(area => area.screenshot({ path: path.join(output, 'research-area-1440-dpr2.png') }));
     // Inspect intermediate breakpoints without repeating every interaction.
     for (const width of [1024, 768]) {
       await page.setViewport({ width, height: 1000, deviceScaleFactor: 1 });
