@@ -143,7 +143,7 @@ html { scroll-behavior: smooth; background: var(--kw-bg); }
     strong { margin: 0 0 3px; }
   }
   .research-interests .academic-section-heading { border-bottom: 0; padding-bottom: 5px; }
-  .research-atmosphere { position: relative; isolation: isolate; margin-top: 4px; overflow: hidden; background: linear-gradient(180deg, var(--kw-bg), var(--kw-surface) 12%, var(--kw-surface) 88%, var(--kw-bg)); }
+  .research-atmosphere { position: relative; isolation: isolate; margin-top: 4px; overflow: hidden; background: radial-gradient(ellipse farthest-side, var(--kw-surface) 25%, var(--kw-bg) 100%); }
   .research-stars { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .research-prose { position: relative; max-width: calc(100% - 215px); padding: 21px 20px 23px;
     p { margin: 11px 0 0; color: var(--kw-copy); font-size: 13px; line-height: 1.75; }
