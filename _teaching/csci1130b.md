@@ -1,5 +1,5 @@
 ---
-layout: single
+layout: research
 title: "CSCI1130B Introduction to Computing Using Java"
 type: Teaching Assistant
 venue: The Chinese University of Hong Kong

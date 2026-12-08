@@ -113,13 +113,19 @@
     box([ankle[0], .87, -.055], [.17, .105, .24], 58, 1);
   });
 
-  const stars = Array.from({ length: 65 }, (_, i) => ({
-    x: random(), y: random(), radius: .3 + random() * .5,
-    phase: random() * Math.PI * 2, cross: i % 15 === 0
+  const stars = Array.from({ length: 130 }, (_, i) => ({
+    x: random(), y: random(), radius: .45 + random() * .65,
+    phase: random() * Math.PI * 2, cross: i % 13 === 0
   }));
   let width = 0, height = 0, visible = false, frame = 0, lastFrame = 0;
   let clock = 0, previousTime = 0, pointer = null, yaw = 0, pitch = 0;
   let focus = '', accent = 0;
+  let palette;
+  function readPalette() {
+    const styles = getComputedStyle(wrapper);
+    palette = ['star', 'human', 'robot'].map(name => styles.getPropertyValue(`--kw-${name}`).trim());
+    draw(reduced.matches ? 0 : clock);
+  }
 
   function draw(time) {
     if (!width || !height) return;
@@ -137,16 +143,18 @@
     accent += ((focus ? 1 : 0) - accent) * (moving ? .09 : 1);
     const breathing = moving ? 1 + Math.sin(time * .0007) * .006 : 1;
 
+    context.strokeStyle = context.fillStyle = palette[0];
     stars.forEach(star => {
-      const rightness = star.x * star.x;
       const drift = moving ? Math.sin(time * .00025 + star.phase) : 0;
       const x = star.x * width + drift * 2;
       const y = star.y * height + (moving ? Math.cos(time * .0002 + star.phase) * 2 : 0);
-      const opacity = (.075 + rightness * .19) * (moving ? .8 + Math.sin(time * .0008 + star.phase) * .2 : 1);
-      context.strokeStyle = context.fillStyle = `rgba(225,225,225,${opacity})`;
-      if (star.cross && rightness > .25) {
-        const radius = 2.1 + star.radius;
-        context.lineWidth = .65; context.beginPath();
+      // Keep a clear star field around the prose, with quieter points behind words.
+      const outsideProse = compact ? star.x < .055 || star.x > .945 : x > width - 215;
+      const edge = star.y < .06 || star.y > .94;
+      context.globalAlpha = (outsideProse || edge ? .76 : .28) * (moving ? .85 + Math.sin(time * .0008 + star.phase) * .15 : 1);
+      if (star.cross) {
+        const radius = 2.2 + star.radius;
+        context.lineWidth = .8; context.beginPath();
         context.moveTo(x - radius, y); context.lineTo(x + radius, y);
         context.moveTo(x, y - radius); context.lineTo(x, y + radius); context.stroke();
       } else {
@@ -155,10 +163,6 @@
     });
 
     const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-    const figureColors = [232 + accent * 15, 245 + accent * 10].map(value => {
-      const luminance = Math.round(value);
-      return `rgb(${luminance},${luminance},${luminance})`;
-    });
     let activeFigure = -1;
     for (let index = 0; index < points.length; index++) {
       const p = points[index];
@@ -176,8 +180,8 @@
       }
       const front = clamp((.23 - depth) / .46, 0, 1);
       const shimmer = moving ? .94 + Math.sin(time * .001 + p.phase) * .06 : 1;
-      context.globalAlpha = clamp((.26 + front * .72 + accent * .10 + p.detail * .11) * shimmer, 0, .98);
-      if (activeFigure !== p.figure) { activeFigure = p.figure; context.fillStyle = figureColors[p.figure]; }
+      context.globalAlpha = clamp((.26 + front * .72 + accent * .10 + p.detail * .11) * shimmer, 0, .98) * (compact ? .22 : 1);
+      if (activeFigure !== p.figure) { activeFigure = p.figure; context.fillStyle = palette[p.figure + 1]; }
       const radius = p.size + p.detail * .12;
       context.beginPath(); context.arc(px, py, radius, 0, Math.PI * 2); context.fill();
     }
@@ -236,6 +240,7 @@
   wrapper.addEventListener('focusout', event => setFocus(emphasis(event.relatedTarget)?.dataset.researchFocus));
   reduced.addEventListener('change', () => { pointer = null; update(); });
   wideLayout.addEventListener('change', resize);
+  window.addEventListener('themechange', readPalette);
   document.addEventListener('visibilitychange', update);
   window.addEventListener('pagehide', () => { visible = false; update(); });
   window.addEventListener('pageshow', () => {
@@ -246,5 +251,5 @@
   else window.addEventListener('resize', resize);
   if ('IntersectionObserver' in window) new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; update(); }).observe(wrapper);
   else visible = true;
-  resize(); update();
+  readPalette(); resize(); update();
 })();

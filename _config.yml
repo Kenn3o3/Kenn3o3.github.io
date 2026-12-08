@@ -178,8 +178,6 @@ exclude:
   - .jekyll-assets-cache
   - .sass-cache
   - assets/js/_main.js
-  - assets/js/tactile.js
-  - assets/js/tactile-contact.mjs
   - assets/js/plugins
   - assets/js/vendor
   - CHANGELOG

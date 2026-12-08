@@ -7,7 +7,7 @@
 - Homepage: `_pages/about.md`; current research prose: `_includes/research-interests.html`; decorative point-cloud background: `assets/js/research-atmosphere.js`.
 - Publications and projects: `_projects/*.md`; cards link directly to a project website or paper. `highlight_order` controls ordering. `publication: true` includes a card in the research list.
 - Publication links: `project_url`, `paper_url`, `arxiv_url`, `code_url`, `poster_url`, and `bibtex_url`. `authors_short` adds an expandable author list when needed.
-- Shared layout and design: `_layouts/research.html`, `_sass/_research.scss`.
+- Shared layout and design: `_layouts/research.html`, `_sass/_research.scss`; appearance preferences: `assets/js/theme.js`.
 - CV: replace `files/kenny-wong-cv.pdf` and keep `_pages/cv.md` / homepage education in sync.
 - VISTA conference poster: `files/vista/vista-corl-2026-poster.pdf`; its web preview is `images/vista/poster-preview.webp`.
 - Identity, profiles, and search metadata: `_config.yml`, `_includes/seo.html`, `_includes/structured-data.html`.
@@ -26,5 +26,7 @@ GitHub Pages builds the published site after a push to `main`. The Site checks w
 `robots.txt` advertises the generated `sitemap.xml`. Template/demo pages are marked `noindex` and excluded from the sitemap. Search engines decide when to crawl and rank pages; metadata does not guarantee inclusion or a ranking.
 
 The homepage uses compact academic publication rows, an automatically playing muted experiment strip, and a sidebar for news and academic background. Research prose stays fully visible, with a crisp monochrome human-and-robot star field behind the text, and the contact area provides the poster’s WeChat QR code and the configured Discord username. The public poster omits the WhatsApp QR code. Banner media lives in `files/research/` and `images/research/`. Four task clips pair RGB and tactile frames from the same recording, keeping successful completion in view: jar unscrewing, USB insertion, pencil insertion, and erasing. The unlabeled clips form one seamless banner, with four columns on desktop and a two-by-two mosaic on mobile. RGB and tactile synchronization is encoded inside each paired clip; task loops run independently. Each clip holds the completed endpoint for about 1.25 seconds; the jar clip runs at 2× speed, and the others at original speed. This footage is not a labeled VISTA evaluation.
+
+Appearance follows the system by default. The header's Light, Dark, and System controls remember the chosen preference across pages and browser tabs.
 
 Institution marks identify education and experience; their sources are recorded in `images/institutions/SOURCES.md`. Research-interest text uses the owner's CV and SOP wording. The unpublished MAVLA entry and its assets are excluded from the site build; its entry is also omitted from the public CV copy while the supplied original is preserved.

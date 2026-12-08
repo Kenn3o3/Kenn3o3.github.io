@@ -99,6 +99,155 @@ async function checkResearchProse(page, expected) {
   return text;
 }
 
+async function setAppearance(page, scheme) {
+  await page.emulateMediaFeatures([
+    { name: 'prefers-reduced-motion', value: 'reduce' },
+    { name: 'prefers-color-scheme', value: scheme }
+  ]);
+}
+
+async function checkTheme(page, preference, resolved) {
+  await page.waitForFunction((preference, resolved) =>
+    document.documentElement.dataset.themePreference === preference && document.documentElement.dataset.theme === resolved,
+  { timeout: 5000 }, preference, resolved);
+  const controls = await page.$$eval('.research-header > .theme-picker [data-theme-choice]', buttons => buttons.map(button => ({
+    choice: button.dataset.themeChoice, pressed: button.getAttribute('aria-pressed'),
+    label: button.getAttribute('aria-label'), visible: button.getBoundingClientRect().width > 0 && !button.closest('[hidden]')
+  })));
+  assert.deepEqual(controls.map(control => control.choice).sort(), ['dark', 'light', 'system'], 'Header should expose Light, Dark and System choices');
+  assert.ok(controls.every(control => control.label && control.visible), 'Theme choices must have visible, labeled controls');
+  assert.deepEqual(controls.filter(control => control.pressed === 'true').map(control => control.choice), [preference], 'The selected theme preference should be announced');
+}
+
+async function checkThemeReadability(page, theme, route, width) {
+  await page.evaluate(async () => { if (window.MathJax?.startup?.promise) await window.MathJax.startup.promise; });
+  const colors = await page.evaluate(() => {
+    const rgba = value => (value.match(/[\d.]+/g) || []).map(Number);
+    const luminance = color => color.slice(0, 3).map(value => {
+      value /= 255;
+      return value <= .04045 ? value / 12.92 : Math.pow((value + .055) / 1.055, 2.4);
+    }).reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
+    const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + .05) / (Math.min(luminance(a), luminance(b)) + .05);
+    function background(element) {
+      for (let node = element; node; node = node.parentElement) {
+        const color = rgba(getComputedStyle(node).backgroundColor);
+        if (color.length === 3 || color[3] === 1) return color;
+      }
+      return [255, 255, 255];
+    }
+    const body = getComputedStyle(document.body);
+    const controls = [...document.querySelectorAll('.theme-picker button')].map(button => {
+      const rect = button.getBoundingClientRect();
+      return { choice: button.dataset.themeChoice, contrast: contrast(rgba(getComputedStyle(button).color), background(button)), left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+    });
+    return { foreground: body.color, background: body.backgroundColor, bodyContrast: contrast(rgba(body.color), background(document.body)), controls };
+  });
+  assert.ok(colors.bodyContrast >= 4.5, `${theme} body text contrast at ${route}: ${colors.bodyContrast.toFixed(2)}`);
+  assert.ok(colors.controls.every(control => control.contrast >= 4.5), `${theme} theme-control labels need readable contrast at ${width}px: ${JSON.stringify(colors.controls)}`);
+  assert.ok(colors.controls.every(control => control.left >= -1 && control.right <= width + 1), `Theme controls should fit the ${width}px header`);
+  for (let i = 1; i < colors.controls.length; i++) {
+    assert.ok(colors.controls[i - 1].right <= colors.controls[i].left + 1 || colors.controls[i - 1].bottom <= colors.controls[i].top + 1, 'Theme buttons must not overlap');
+  }
+  await checkNoOverflow(page, width, `${theme} theme on ${route}`);
+  report.themes.pages.push({ theme, route, width, ...colors });
+}
+
+async function checkThemeBehavior(browser, origin, researchParagraphs) {
+  report.themes = { pages: [] };
+  // Isolated storage keeps theme checks independent of the playback checks.
+  const context = await browser.createBrowserContext();
+  const themed = await context.newPage();
+  themed.on('pageerror', error => report.errors.push(error.message));
+  await themed.setViewport({ width: 1440, height: 1000 });
+  await setAppearance(themed, 'light');
+  await themed.goto(origin, { waitUntil: 'load' });
+  await checkTheme(themed, 'system', 'light');
+  await themed.evaluate(() => { window.themeChanges = 0; addEventListener('themechange', () => window.themeChanges++); });
+  await setAppearance(themed, 'dark');
+  await checkTheme(themed, 'system', 'dark');
+  await setAppearance(themed, 'light');
+  await checkTheme(themed, 'system', 'light');
+  await themed.click('[data-theme-choice="dark"]');
+  await checkTheme(themed, 'dark', 'dark');
+  assert.equal(await themed.evaluate(() => localStorage.getItem('kenny-theme')), 'dark', 'Manual theme should be saved');
+  assert.ok(await themed.evaluate(() => window.themeChanges > 0), 'Theme changes should notify decorative rendering');
+  await setAppearance(themed, 'dark');
+  await setAppearance(themed, 'light');
+  await checkTheme(themed, 'dark', 'dark');
+  await themed.reload({ waitUntil: 'load' });
+  await checkTheme(themed, 'dark', 'dark');
+  await themed.goto(origin + '/publications/', { waitUntil: 'load' });
+  await checkTheme(themed, 'dark', 'dark');
+
+  const other = await context.newPage();
+  other.on('pageerror', error => report.errors.push(error.message));
+  await setAppearance(other, 'light');
+  await other.goto(origin, { waitUntil: 'load' });
+  await checkTheme(other, 'dark', 'dark');
+  await other.click('[data-theme-choice="light"]');
+  await checkTheme(themed, 'light', 'light');
+  await other.click('[data-theme-choice="system"]');
+  await checkTheme(themed, 'system', 'light');
+  await setAppearance(themed, 'dark');
+  // Chrome defers a background tab's media-query events until it is visible.
+  // Verify that returning to that tab applies the current OS appearance.
+  await themed.bringToFront();
+  await checkTheme(themed, 'system', 'dark');
+  await checkTheme(other, 'system', 'light');
+  await other.close();
+  report.themes.behavior = { systemFollowsOS: true, manualOverridesOS: true, persistsReloadAndNavigation: true, storageSync: true, themechangeEvent: true };
+
+  const deniedContext = await browser.createBrowserContext();
+  const denied = await deniedContext.newPage();
+  denied.on('pageerror', error => report.errors.push(error.message));
+  await denied.evaluateOnNewDocument(() => {
+    for (const method of ['getItem', 'setItem', 'removeItem']) {
+      Object.defineProperty(Storage.prototype, method, { configurable: true, value() { throw new DOMException('Storage unavailable', 'SecurityError'); } });
+    }
+  });
+  await setAppearance(denied, 'dark');
+  await denied.goto(origin, { waitUntil: 'load' });
+  await checkTheme(denied, 'system', 'dark');
+  await denied.click('[data-theme-choice="light"]');
+  await checkTheme(denied, 'light', 'light');
+  await denied.reload({ waitUntil: 'load' });
+  await checkTheme(denied, 'system', 'dark');
+  report.themes.behavior.deniedStorageGraceful = true;
+  await deniedContext.close();
+
+  await setAppearance(themed, 'light');
+  await themed.bringToFront();
+  const routes = ['/', '/publications/', '/projects/', '/cv/', '/projects/fafm', '/projects/vista', '/projects/eai-survey', '/projects/fyp-navigator', '/blogs/', '/sitemap/', '/teaching/csci1130b/'];
+  for (const width of [1440, 390, 320]) {
+    await themed.setViewport({ width, height: width === 1440 ? 1000 : 844, deviceScaleFactor: 1 });
+    for (const theme of ['light', 'dark']) {
+      await themed.click(`[data-theme-choice="${theme}"]`);
+      for (const route of width === 390 ? ['/'] : routes) {
+        const response = await themed.goto(origin + route, { waitUntil: 'load' });
+        assert.equal(response.status(), 200, `${theme} ${route} must load`);
+        await checkTheme(themed, theme, theme);
+        await checkThemeReadability(themed, theme, route, width);
+        if (route !== '/') continue;
+        await loadImages(themed);
+        await checkResearchProse(themed, researchParagraphs);
+        await checkBannerGrid(themed, width);
+        await themed.$eval('.research-atmosphere', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await themed.waitForSelector('canvas.research-stars[data-ready="true"]');
+        await themed.waitForFunction(() => document.querySelector('.research-atmosphere').dataset.motion === 'reduced');
+        assert.ok(await themed.$eval('canvas.research-stars', canvas => {
+          const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+          return pixels.some((value, index) => index % 4 === 3 && value > 0);
+        }), `${theme} research canvas should paint its decorative stars and figures`);
+        await themed.$('.research-atmosphere').then(area => area.screenshot({ path: path.join(output, `research-area-${width}-${theme}.png`) }));
+        await themed.evaluate(() => { document.activeElement?.blur(); window.scrollTo({ top: 0, behavior: 'instant' }); });
+        await themed.screenshot({ path: path.join(output, `home-${width}-${theme}-viewport.png`) });
+        await themed.screenshot({ path: path.join(output, `home-${width}-${theme}-full.png`), fullPage: true });
+      }
+    }
+  }
+  await context.close();
+}
+
 async function main() {
   await fs.mkdir(output, { recursive: true });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -264,14 +413,23 @@ async function main() {
       await page.screenshot({ path: path.join(output, `home-${width}-viewport.png`) });
       await page.screenshot({ path: path.join(output, `home-${width}-full.png`), fullPage: true });
     }
+    await checkThemeBehavior(browser, origin, researchParagraphs);
     const noScript = await browser.newPage();
     await noScript.setJavaScriptEnabled(false);
     await noScript.setViewport({ width: 390, height: 844 });
     await noScript.goto(origin, { waitUntil: 'networkidle0' });
     await checkResearchProse(noScript, researchParagraphs);
     assert.equal(await noScript.$eval('canvas.research-stars', el => el.getAttribute('aria-hidden')), 'true', 'Non-JavaScript reading should not depend on decorative canvas content');
+    assert.equal(await noScript.$eval('.theme-picker', el => getComputedStyle(el).display), 'none', 'JavaScript-disabled reading should not display inactive theme controls');
     await checkNoOverflow(noScript, 390, 'JavaScript-disabled research content');
     report.noJavaScript = { researchProseVisible: true, canvasDecorative: true };
+    await setAppearance(noScript, 'light');
+    const lightBackground = await noScript.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    await setAppearance(noScript, 'dark');
+    const darkBackground = await noScript.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    assert.notEqual(darkBackground, lightBackground, 'Without JavaScript, the page should still follow the OS color scheme');
+    await checkResearchProse(noScript, researchParagraphs);
+    report.noJavaScript.systemTheme = { lightBackground, darkBackground };
     await noScript.close();
     for (const resource of ['/files/vista/vista-corl-2026-poster.pdf', '/files/kenny-wong-cv.pdf', ...bannerSources.map(source => new URL(source).pathname), '/robots.txt', '/sitemap.xml']) {
       const response = await fetch(origin + resource);

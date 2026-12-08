@@ -3,7 +3,7 @@
 <link rel="icon" type="image/png" sizes="96x96" href="{{ '/images/favicon-96x96.png' | relative_url }}">
 <link rel="apple-touch-icon" sizes="180x180" href="{{ '/images/apple-touch-icon.png' | relative_url }}">
 <link rel="manifest" href="{{ '/images/manifest.json' | relative_url }}">
-<meta name="theme-color" content="#ffffff">
+{% if page.layout != 'research' %}<meta name="theme-color" content="#ffffff">{% endif %}
 {% if page.layout != 'research' %}<link rel="stylesheet" href="{{ '/assets/css/academicons.css' | relative_url }}">{% endif %}
 {% if page.mathjax or content contains '$$' or content contains '\(' or content contains '\[' %}
 <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
