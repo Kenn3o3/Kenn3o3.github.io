@@ -25,6 +25,6 @@ GitHub Pages builds the published site after a push to `main`. The Site checks w
 
 `robots.txt` advertises the generated `sitemap.xml`. Template/demo pages are marked `noindex` and excluded from the sitemap. Search engines decide when to crawl and rank pages; metadata does not guarantee inclusion or a ranking.
 
-The homepage uses compact academic publication rows, a background experiment strip with opt-in playback, and a sidebar for news and academic background. Banner media lives in `files/research/` and `images/research/`; it is generic experimental footage, not a labeled VISTA evaluation.
+The homepage uses compact academic publication rows, an automatically playing muted experiment strip, and a sidebar for news and academic background. Research topics support keyboard navigation, and the contact area provides the poster’s WeChat QR code and the configured Discord username. The public poster omits the WhatsApp QR code. Banner media lives in `files/research/` and `images/research/`; it is generic experimental footage, not a labeled VISTA evaluation.
 
 Institution marks identify education and experience; their sources are recorded in `images/institutions/SOURCES.md`. Research-interest text uses the owner's CV and SOP wording. The unpublished MAVLA entry and its assets are excluded from the site build; its entry is also omitted from the public CV copy while the supplied original is preserved.

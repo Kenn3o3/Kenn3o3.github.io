@@ -1,0 +1,27 @@
+<div class="research-contact" id="contact">
+  <h3>Open to collaborate &amp; connect</h3>
+  <div class="contact-links" aria-label="Contact Kenny Wong">
+    <a href="mailto:klhwong3@outlook.com"><img src="{{ '/images/contact/email.svg' | relative_url }}" width="17" height="17" alt="">Email</a>
+    <a href="https://x.com/kennywonglh"><img src="{{ '/images/contact/x.svg' | relative_url }}" width="16" height="16" alt="">X</a>
+    <a href="https://www.linkedin.com/in/kennywlh"><img src="{{ '/images/contact/linkedin.svg' | relative_url }}" width="17" height="17" alt="">LinkedIn</a>
+    <details class="contact-account">
+      <summary><img src="{{ '/images/contact/wechat.svg' | relative_url }}" width="20" height="20" alt="">WeChat <span aria-hidden="true">⌄</span></summary>
+      <div class="contact-popover">
+        <h4>Connect on WeChat</h4>
+        <img class="contact-qr" src="{{ '/images/contact/wechat-qr.png' | relative_url }}" alt="Kenny Wong’s WeChat contact QR code" width="768" height="1046" loading="lazy">
+        <p>Scan with WeChat to add me.</p>
+        <a href="{{ '/images/contact/wechat-qr.png' | relative_url }}">Open QR image ↗</a>
+      </div>
+    </details>
+    <details class="contact-account">
+      <summary><img src="{{ '/images/contact/discord.svg' | relative_url }}" width="20" height="20" alt="">Discord <span aria-hidden="true">⌄</span></summary>
+      <div class="contact-popover">
+        <h4>Connect on Discord</h4>
+        <p>Add me using my username</p>
+        <code>{{ site.author.discord }}</code>
+        <button class="copy-contact" type="button" data-copy="{{ site.author.discord }}" hidden>Copy username</button>
+        <p class="copy-status" role="status" aria-live="polite"></p>
+      </div>
+    </details>
+  </div>
+</div>

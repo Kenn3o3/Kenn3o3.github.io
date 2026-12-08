@@ -1,16 +1,10 @@
 ---
 layout: research
-title: "Writing"
-description: "Notes and reflections from Kenny Wong on learning, university life, and research."
+title: "Research updates"
+description: "Find Kenny Wong's current research interests, publications, and projects."
 permalink: /blogs/
+noindex: true
+sitemap: false
 ---
 
-<ul class="post-index">
-  {% assign sorted_blogs = site.blogs | sort: 'date' | reverse %}
-  {% for blog in sorted_blogs %}
-    <li>
-      <a href="{{ blog.url | relative_url }}">{{ blog.title }}</a>
-      <time datetime="{{ blog.date | date: '%Y-%m-%d' }}">{{ blog.date | date: "%b %Y" }}</time>
-    </li>
-  {% endfor %}
-</ul>
+Explore my [research interests]({{ '/#research-interests' | relative_url }}), [publications]({{ '/publications/' | relative_url }}), and [projects]({{ '/projects/' | relative_url }}).

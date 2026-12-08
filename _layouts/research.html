@@ -9,10 +9,10 @@ layout: compress
 <header class="research-header">
   <a class="site-name" href="{{ '/' | relative_url }}">Kenny Wong</a>
   <nav aria-label="Main navigation">
-    <a href="{{ '/' | relative_url }}"{% if page.url == '/' %} aria-current="page"{% endif %}>About</a>
+    <a href="{{ '/#research-interests' | relative_url }}">Research</a>
     <a href="{{ '/publications/' | relative_url }}"{% if page.url == '/publications/' %} aria-current="page"{% endif %}>Publications</a>
     <a href="{{ '/projects/' | relative_url }}"{% if page.url == '/projects/' %} aria-current="page"{% endif %}>Projects</a>
-    <a href="{{ '/blogs/' | relative_url }}"{% if page.url == '/blogs/' %} aria-current="page"{% endif %}>Writing</a>
+    <a href="{{ '/#contact' | relative_url }}">Contact</a>
     <a href="{{ '/files/kenny-wong-cv.pdf' | relative_url }}">CV ↗</a>
   </nav>
 </header>
@@ -21,6 +21,9 @@ layout: compress
   {{ content }}
 </main>
 <footer class="research-footer"><span>© {{ site.time | date: '%Y' }} Kenny Wong · CUHK</span><span><a href="mailto:klhwong3@outlook.com">klhwong3@outlook.com</a><a href="{{ '/sitemap/' | relative_url }}">Sitemap</a></span></footer>
-{% if page.url == '/' %}<script src="{{ '/assets/js/research-banner.js' | relative_url }}" defer></script>{% endif %}
+{% if page.url == '/' %}
+<script src="{{ '/assets/js/research-banner.js' | relative_url }}?v={{ site.time | date: '%Y%m%d%H%M' }}" defer></script>
+<script src="{{ '/assets/js/research-interests.js' | relative_url }}?v={{ site.time | date: '%Y%m%d%H%M' }}" defer></script>
+{% endif %}
 </body>
 </html>

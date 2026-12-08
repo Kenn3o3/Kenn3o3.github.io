@@ -1,38 +1,42 @@
-/* Experimental footage stays still until the visitor chooses Play. */
+/* Ambient footage runs only while visible and motion is welcome. */
 (() => {
   const banner = document.querySelector('.experiment-banner');
   if (!banner) return;
   const video = banner.querySelector('video');
-  const button = banner.querySelector('button');
+  if (!video) return;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  let enabled = false;
+  let visible = false;
+  let pending = false;
   let request = 0;
-  button.hidden = false;
-  const updateButton = () => {
-    button.textContent = enabled ? 'Pause' : 'Play';
-    button.setAttribute('aria-label', `${enabled ? 'Pause' : 'Play'} experimental footage`);
-    button.setAttribute('aria-pressed', String(enabled));
+  video.muted = true;
+  video.defaultMuted = true;
+
+  const pause = () => {
+    request++;
+    pending = false;
+    video.pause();
   };
-  const play = () => {
+  const update = () => {
+    if (!visible || document.hidden || reduced.matches) {
+      pause();
+      return;
+    }
+    if (pending || !video.paused) return;
     const current = ++request;
-    video.play().catch(error => {
-      if (current !== request || error.name === 'AbortError') return;
-      enabled = false;
-      updateButton();
+    pending = true;
+    // Autoplay restrictions or an interrupted request leave the poster visible.
+    video.play().catch(() => {}).finally(() => {
+      if (current === request) pending = false;
     });
   };
-  const pause = () => { request++; video.pause(); };
-  button.addEventListener('click', () => {
-    enabled = !enabled;
-    updateButton();
-    if (enabled) play();
-    else pause();
-  });
-  reduced.addEventListener('change', () => {
-    if (reduced.matches) { enabled = false; updateButton(); pause(); }
-  });
+
+  pause();
+  reduced.addEventListener('change', update);
+  document.addEventListener('visibilitychange', update);
+  window.addEventListener('pagehide', pause);
+  window.addEventListener('pageshow', update);
   new IntersectionObserver(entries => {
-    if (entries[0].isIntersecting && enabled) play();
-    else pause();
-  }).observe(banner);
+    visible = entries[0].isIntersecting && entries[0].intersectionRatio > 0;
+    update();
+  }, { threshold: [0, 0.01] }).observe(banner);
 })();

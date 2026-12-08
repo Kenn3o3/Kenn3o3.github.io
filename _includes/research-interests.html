@@ -1,0 +1,32 @@
+<section id="research-interests" class="academic-section research-interests" aria-labelledby="interests-title">
+  <div class="academic-section-heading"><h2 id="interests-title">Research interests</h2></div>
+  <p class="research-intro">My research aims to develop “persistent” and “generalist” robots that continually learn and adapt through real-world interaction.</p>
+  <div class="research-topics">
+    <div class="topic-selector" aria-label="Research directions" hidden>
+      <button class="topic-tab" id="tab-sensing" type="button" aria-controls="topic-sensing"><span>Visual &amp; tactile feedback</span><span class="topic-arrow" aria-hidden="true">↗</span></button>
+      <button class="topic-tab" id="tab-adaptation" type="button" aria-controls="topic-adaptation"><span>Learning across tasks</span><span class="topic-arrow" aria-hidden="true">↗</span></button>
+      <button class="topic-tab" id="tab-agents" type="button" aria-controls="topic-agents"><span>Agents &amp; closed-loop control</span><span class="topic-arrow" aria-hidden="true">↗</span></button>
+    </div>
+    <div class="topic-content">
+      <section class="topic-panel" id="topic-sensing" aria-labelledby="sensing-title">
+        <h3 id="sensing-title">Learning from physical interaction</h3>
+        <p>Achieving this goal requires robots to adapt to unfamiliar objects, reason about their surroundings, and respond to physical interactions in real time. I am particularly interested in combining high-level reasoning with visual, tactile, and force feedback to develop these capabilities.</p>
+        <p class="topic-question">What can a policy learn from tactile and force feedback that remains useful across tasks, and how can we represent this knowledge?</p>
+        <a class="topic-work" href="#vista">Related work · VISTA <span aria-hidden="true">↓</span></a>
+      </section>
+      <section class="topic-panel" id="topic-adaptation" aria-labelledby="adaptation-title">
+        <h3 id="adaptation-title">Adapting with less data</h3>
+        <p>I draw inspiration from how our experience inserting a USB plug by touch may help us insert an HDMI plug. I hypothesize that a policy can similarly reuse what it has learned from related physical interactions to adapt to new contact-rich tasks with fewer demonstrations.</p>
+        <p class="topic-question">How can a policy adapt to unfamiliar physical interactions and improve through experience?</p>
+        <a class="topic-work" href="#vista">Related work · VISTA <span aria-hidden="true">↓</span></a>
+      </section>
+      <section class="topic-panel" id="topic-agents" aria-labelledby="agents-title">
+        <h3 id="agents-title">Connecting reasoning and control</h3>
+        <p>The agent could infer a high-level strategy from a few demonstrations and update it at a low frequency. Between updates, the policy could carry out this strategy through closed-loop control, using the latest tactile feedback to adjust the robot’s motion in real time.</p>
+        <p class="topic-question">How can a policy choose actions that follow the agent’s strategy as contact changes?</p>
+        <a class="topic-work" href="#fafm">Related work on continuous action generation · FAFM <span aria-hidden="true">↓</span></a>
+      </section>
+    </div>
+  </div>
+  {% include contact-links.html %}
+</section>

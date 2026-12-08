@@ -32,14 +32,34 @@ async function loadImages(page) {
   });
 }
 
+async function checkNoOverflow(page, width, state) {
+  const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  assert.ok(scrollWidth <= width + 2, `${state} causes horizontal overflow at ${width}px (${scrollWidth}px)`);
+}
+
+async function checkSelectedTopic(page, index) {
+  const state = await page.evaluate(() => ({
+    tabs: [...document.querySelectorAll('.topic-tab')].map(tab => ({
+      selected: tab.getAttribute('aria-selected'), tabIndex: tab.tabIndex,
+      panel: tab.getAttribute('aria-controls')
+    })),
+    visible: [...document.querySelectorAll('.topic-panel')].filter(panel => !panel.hidden).map(panel => panel.id)
+  }));
+  assert.equal(state.tabs.length, 3, 'Three research directions should be available');
+  assert.deepEqual(state.visible, [state.tabs[index].panel], 'Only the selected research panel should be visible');
+  assert.deepEqual(state.tabs.map(tab => tab.selected), state.tabs.map((_, i) => String(i === index)));
+  assert.deepEqual(state.tabs.map(tab => tab.tabIndex), state.tabs.map((_, i) => i === index ? 0 : -1));
+}
+
 async function main() {
   await fs.mkdir(output, { recursive: true });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${server.address().port}`;
   let browser;
+  let page;
   try {
     browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-    const page = await browser.newPage();
+    page = await browser.newPage();
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
     page.on('pageerror', error => report.errors.push(error.message));
     for (const route of ['/', '/publications/', '/projects/', '/cv/', '/projects/fafm', '/projects/vista']) {
@@ -74,8 +94,6 @@ async function main() {
       await page.goto(origin, { waitUntil: 'networkidle0' });
       assert.ok(await page.$eval('link[rel="stylesheet"]', el => new URL(el.href).origin === location.origin), 'Preview must use the built stylesheet');
       await loadImages(page);
-      await page.screenshot({ path: path.join(output, `home-${width}-viewport.png`) });
-      await page.screenshot({ path: path.join(output, `home-${width}-full.png`), fullPage: true });
       const layout = await page.evaluate(() => ({
         viewport: innerWidth,
         scrollWidth: document.documentElement.scrollWidth,
@@ -86,19 +104,78 @@ async function main() {
       assert.ok(layout.scrollWidth <= width + 2, `Horizontal overflow at ${width}px: ${JSON.stringify(layout.overflow)}`);
       assert.deepEqual(layout.brokenImages, [], `Broken images at ${width}px`);
 
-      const banner = await page.$('.experiment-banner');
-      await banner.scrollIntoView();
-      assert.equal(await page.$eval('.banner-toggle', el => el.getAttribute('aria-pressed')), 'false');
-      await page.click('.banner-toggle');
+      assert.equal(await page.$('.banner-toggle'), null, 'Ambient footage should not have a Play/Pause button');
+      await page.$eval('.research-footer', el => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
+      await page.waitForFunction(() => document.querySelector('.experiment-banner').getBoundingClientRect().bottom <= 0);
+      await page.$eval('.experiment-banner', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await page.waitForFunction(() => {
+        const rect = document.querySelector('.experiment-banner').getBoundingClientRect();
+        return rect.top >= 0 && rect.bottom <= innerHeight;
+      });
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.equal(await page.$eval('.experiment-banner video', el => el.paused), true, 'Reduced motion must prevent autoplay');
+      assert.equal(await page.$eval('.experiment-banner video', el => el.muted), true, 'Ambient footage must stay muted');
+      await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
       await page.waitForFunction(() => {
         const video = document.querySelector('.experiment-banner video');
-        return !video.paused && video.currentTime > 0;
-      });
-      await page.click('.banner-toggle');
-      assert.equal(await page.$eval('.experiment-banner video', el => el.paused), true);
+        return !video.paused && video.currentTime > 0.05;
+      }, { timeout: 10000 });
+      await page.$eval('.research-footer', el => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
+      await page.waitForFunction(() => document.querySelector('.experiment-banner video').paused);
+      await page.$eval('.experiment-banner', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await page.waitForFunction(() => !document.querySelector('.experiment-banner video').paused);
+      await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+      await page.waitForFunction(() => document.querySelector('.experiment-banner video').paused);
+
+      assert.ok(await page.evaluate(() => Boolean(document.querySelector('#research-interests').compareDocumentPosition(document.querySelector('#selected-work')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'Research interests should precede publications');
+      await page.waitForSelector('.topic-selector[role="tablist"]');
+      await checkSelectedTopic(page, 0);
+      for (const index of [1, 2, 0]) {
+        const tabs = await page.$$('.topic-tab');
+        await tabs[index].click();
+        await checkSelectedTopic(page, index);
+        await checkNoOverflow(page, width, `Research panel ${index + 1}`);
+      }
+      await page.focus('.topic-tab');
+      for (const [key, index] of [['ArrowRight', 1], ['ArrowLeft', 0], ['End', 2], ['Home', 0]]) {
+        await page.keyboard.press(key);
+        await checkSelectedTopic(page, index);
+        assert.equal(await page.evaluate(() => [...document.querySelectorAll('.topic-tab')].indexOf(document.activeElement)), index, key + ' must move tab focus');
+      }
+
+      const accounts = await page.$$('.contact-account');
+      assert.equal(accounts.length, 2, 'WeChat and Discord contact details should be available');
+      await accounts[0].$('summary').then(summary => summary.click());
+      await page.waitForSelector('.contact-account[open] .contact-qr', { visible: true });
+      await page.$eval('.contact-qr', img => img.decode());
+      assert.ok(await page.$eval('.contact-qr', img => img.naturalWidth > 0), 'WeChat QR code must load');
+      await page.$eval('.contact-account[open] .contact-popover', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await checkNoOverflow(page, width, 'Open WeChat contact');
+      await page.screenshot({ path: path.join(output, `contact-wechat-${width}.png`) });
+      await page.keyboard.press('Escape');
+      assert.equal(await accounts[0].evaluate(el => el.open), false, 'Escape must close WeChat details');
+
+      await accounts[1].$('summary').then(summary => summary.click());
+      await page.waitForSelector('.contact-account[open] .copy-contact', { visible: true });
+      const username = await accounts[1].$eval('code', el => el.textContent.trim());
+      assert.equal(username, 'wonglikhangkenny', 'Discord contact must show the correct username');
+      assert.equal(await accounts[1].$eval('.copy-contact', el => el.dataset.copy), username, 'Copy action must use the displayed username');
+      await accounts[1].$('.copy-contact').then(button => button.click());
+      await page.waitForFunction(() => document.querySelector('.contact-account[open] .copy-status').textContent.length > 0);
+      const copyStatus = await accounts[1].$eval('.copy-status', el => el.textContent);
+      assert.ok(['Username copied.', 'Select and copy the username above.'].includes(copyStatus), 'Copy action should give a useful result or fallback');
+      await checkNoOverflow(page, width, 'Open Discord contact');
+      await page.screenshot({ path: path.join(output, `contact-discord-${width}.png`) });
+      await page.keyboard.press('Escape');
+      assert.equal(await accounts[1].evaluate(el => el.open), false, 'Escape must close Discord details');
       assert.equal(await page.$('.research-brand'), null, 'No initials logo');
       assert.equal(await page.$('#tactile-study'), null, 'Removed standalone interactive sketch');
-      report.interactions.push({ width, bannerPlay: true, bannerPause: true });
+      report.interactions.push({ width, autoplay: true, offscreenPause: true, reducedMotionPause: true, researchTabs: true, keyboardNavigation: true, wechatQR: true, discordUsername: username, copyStatus, escapeClosesContacts: true });
+      // Full-page capture can temporarily resize Chrome's viewport and disturb
+      // IntersectionObserver; capture only after playback interactions finish.
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+      await page.screenshot({ path: path.join(output, `home-${width}-viewport.png`) });
+      await page.screenshot({ path: path.join(output, `home-${width}-full.png`), fullPage: true });
 
     }
     for (const resource of ['/files/vista/vista-corl-2026-poster.pdf', '/files/kenny-wong-cv.pdf', '/files/research/banner.mp4', '/robots.txt', '/sitemap.xml']) {
@@ -106,17 +183,34 @@ async function main() {
       assert.equal(response.status, 200, resource + ' must be available');
       await response.arrayBuffer();
     }
-    for (const hidden of ['/projects/mavla', '/files/mavla/mavla.bib', '/images/projects/mavla-method.webp']) {
+    for (const hidden of ['/projects/mavla', '/files/mavla/mavla.bib', '/images/projects/mavla-method.webp', '/ulife/']) {
       const response = await fetch(origin + hidden);
       assert.equal(response.status, 404, hidden + ' must not be published');
     }
     const sitemap = await fetch(origin + '/sitemap.xml').then(response => response.text());
     assert.ok(!sitemap.includes('mavla'), 'Unpublished work must not appear in the sitemap');
+    assert.ok(!sitemap.includes('/ulife'), 'Hidden university post must not appear in the sitemap');
+    assert.ok(!sitemap.includes('/blogs/'), 'Retired writing index must not appear in the sitemap');
+    await page.goto(origin + '/blogs/', { waitUntil: 'networkidle0' });
+    assert.ok(await page.$eval('meta[name="robots"]', el => el.content.includes('noindex')), 'Retired writing index must be noindex');
+    assert.ok(await page.$('a[href="/#research-interests"]'), 'Retired writing index should point to current research');
     assert.deepEqual(report.errors, [], 'Unexpected browser JavaScript errors');
     report.passed = true;
   } catch (error) {
     report.passed = false;
     report.failure = error.stack;
+    if (page) report.media = await page.evaluate(() => {
+      const video = document.querySelector('.experiment-banner video');
+      const rect = video?.getBoundingClientRect();
+      return video ? {
+        paused: video.paused, currentTime: video.currentTime,
+        readyState: video.readyState, networkState: video.networkState,
+        currentSrc: video.currentSrc, muted: video.muted,
+        error: video.error && { code: video.error.code, message: video.error.message },
+        hidden: document.hidden, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+        bounds: { top: rect.top, bottom: rect.bottom, viewportHeight: innerHeight }
+      } : null;
+    }).catch(() => null);
     throw error;
   } finally {
     await fs.writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2));

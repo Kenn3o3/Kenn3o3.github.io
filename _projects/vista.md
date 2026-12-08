@@ -19,8 +19,8 @@ thumbnail_alt: "VISTA architecture combining spherical visual and tactile repres
 project_url: https://vista-paper.github.io/
 paper_url: https://arxiv.org/abs/2610.03333
 code_url: https://github.com/Kenn3o3/Vista
-poster_url: /files/vista/vista-corl-2026-poster.pdf
-poster_preview: /images/vista/poster-preview.webp
+poster_url: /files/vista/vista-corl-2026-poster.pdf?v=20261208
+poster_preview: /images/vista/poster-preview.webp?v=20261208
 scholarly: true
 citation_authors:
   - Lik Hang Kenny Wong
@@ -41,7 +41,7 @@ Accepted to the **Conference on Robot Learning (CoRL 2026)**. Preprint: [arXiv:2
 
 {{ page.authors }}
 
-[Paper](https://arxiv.org/abs/2610.03333) · [Project Page](https://vista-paper.github.io/) · [CoRL 2026 Poster (PDF)](/files/vista/vista-corl-2026-poster.pdf) · [Main Code](https://github.com/Kenn3o3/Vista) · [Robot Code](https://github.com/Kenn3o3/vt_franka) · [Dataset](https://modelscope.cn/datasets/kenn3o3/MIDFOV_EXPERIMENT)
+[Paper](https://arxiv.org/abs/2610.03333) · [Project Page](https://vista-paper.github.io/) · [CoRL 2026 Poster (PDF)](/files/vista/vista-corl-2026-poster.pdf?v=20261208) · [Main Code](https://github.com/Kenn3o3/Vista) · [Robot Code](https://github.com/Kenn3o3/vt_franka) · [Dataset](https://modelscope.cn/datasets/kenn3o3/MIDFOV_EXPERIMENT)
 
 ![VISTA method overview](/images/vista/method.png)
 
@@ -52,10 +52,10 @@ VISTA projects visual and tactile observations into spherical tokens, fuses cont
 Explore the method, simulation evaluation, and real-robot experiments in the conference poster. Select the preview to open the full-resolution PDF.
 
 <figure class="poster-preview">
-  <a href="{{ '/files/vista/vista-corl-2026-poster.pdf' | relative_url }}" aria-label="Open VISTA CoRL 2026 poster PDF">
-    <img src="{{ '/images/vista/poster-preview.webp' | relative_url }}" alt="VISTA CoRL 2026 poster with spherical visual-tactile fusion, equivariant diffusion policy, and simulation and real-robot results." width="1600" height="767" loading="lazy" decoding="async">
+  <a href="{{ '/files/vista/vista-corl-2026-poster.pdf?v=20261208' | relative_url }}" aria-label="Open VISTA CoRL 2026 poster PDF">
+    <img src="{{ '/images/vista/poster-preview.webp?v=20261208' | relative_url }}" alt="VISTA CoRL 2026 poster with spherical visual-tactile fusion, equivariant diffusion policy, and simulation and real-robot results." width="1600" height="767" loading="lazy" decoding="async">
   </a>
-  <figcaption><a href="{{ '/files/vista/vista-corl-2026-poster.pdf' | relative_url }}" download>Download the CoRL 2026 poster (PDF, 1.7 MB)</a></figcaption>
+  <figcaption><a href="{{ '/files/vista/vista-corl-2026-poster.pdf?v=20261208' | relative_url }}" download>Download the CoRL 2026 poster (PDF, 1.6 MB)</a></figcaption>
 </figure>
 
 ## BibTeX Citation
