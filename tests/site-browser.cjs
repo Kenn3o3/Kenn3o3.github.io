@@ -37,10 +37,41 @@ async function checkNoOverflow(page, width, state) {
   assert.ok(scrollWidth <= width + 2, `${state} causes horizontal overflow at ${width}px (${scrollWidth}px)`);
 }
 
+async function checkLayout(page, width) {
+  const layout = await page.evaluate(() => ({
+    viewport: innerWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+    brokenImages: [...document.images].filter(img => !img.complete || img.naturalWidth === 0).map(img => img.src),
+    overflow: [...document.querySelectorAll('body *')].filter(el => el.getBoundingClientRect().right > innerWidth + 2).map(el => ({ tag: el.tagName, class: el.className })).slice(0, 20)
+  }));
+  report.layouts.push({ width, ...layout });
+  assert.ok(layout.scrollWidth <= width + 2, `Horizontal overflow at ${width}px: ${JSON.stringify(layout.overflow)}`);
+  assert.deepEqual(layout.brokenImages, [], `Broken images at ${width}px`);
+}
+
+async function checkBannerGrid(page, width) {
+  const panels = await page.$$eval('.experiment-banner .banner-panel', elements => elements.map(el => {
+    const rect = el.getBoundingClientRect();
+    return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, label: el.textContent };
+  }));
+  assert.equal(panels.length, 4, 'Banner should show four robot tasks');
+  assert.ok(panels.every(panel => /RGB/i.test(panel.label) && /tactile/i.test(panel.label)), 'Each task should label its paired RGB and tactile views');
+  assert.ok(Math.max(...panels.map(panel => panel.width)) - Math.min(...panels.map(panel => panel.width)) <= 1, 'Task panels must have equal widths');
+  const columns = width > 760 ? 4 : 2;
+  for (let i = 1; i < columns; i++) {
+    assert.ok(panels[i - 1].right <= panels[i].left + 1 && Math.abs(panels[i].top - panels[0].top) <= 1, 'Task panels should align within the first row');
+  }
+  if (columns === 2) {
+    assert.ok(panels[2].top >= panels[0].bottom - 1 && Math.abs(panels[2].top - panels[3].top) <= 1, 'Mobile banner should have two aligned rows');
+    assert.ok(Math.abs(panels[0].left - panels[2].left) <= 1 && Math.abs(panels[1].left - panels[3].left) <= 1, 'Mobile banner columns should align');
+  }
+  return panels;
+}
+
 async function checkResearchProse(page, expected) {
   const paragraphs = await page.$$eval('.research-prose > p', elements => elements.map(el => ({
     text: el.textContent.trim(),
-    visible: el.getBoundingClientRect().height > 0 && getComputedStyle(el).visibility !== 'hidden'
+    visible: el.getBoundingClientRect().height > 0 && getComputedStyle(el).visibility !== 'hidden' && Number(getComputedStyle(el).opacity) > 0
   })));
   assert.equal(paragraphs.length, 2, 'Both original research paragraphs should be present');
   assert.ok(paragraphs.every(paragraph => paragraph.visible && paragraph.text), 'Both research paragraphs must stay visible');
@@ -96,26 +127,13 @@ async function main() {
       await page.goto(origin, { waitUntil: 'networkidle0' });
       assert.ok(await page.$eval('link[rel="stylesheet"]', el => new URL(el.href).origin === location.origin), 'Preview must use the built stylesheet');
       await loadImages(page);
-      const layout = await page.evaluate(() => ({
-        viewport: innerWidth,
-        scrollWidth: document.documentElement.scrollWidth,
-        brokenImages: [...document.images].filter(img => !img.complete || img.naturalWidth === 0).map(img => img.src),
-        overflow: [...document.querySelectorAll('body *')].filter(el => el.getBoundingClientRect().right > innerWidth + 2).map(el => ({ tag: el.tagName, class: el.className })).slice(0, 20)
-      }));
-      report.layouts.push({ width, ...layout });
-      assert.ok(layout.scrollWidth <= width + 2, `Horizontal overflow at ${width}px: ${JSON.stringify(layout.overflow)}`);
-      assert.deepEqual(layout.brokenImages, [], `Broken images at ${width}px`);
+      await checkLayout(page, width);
 
       assert.equal(await page.$('.banner-toggle'), null, 'Ambient footage should not have a Play/Pause button');
-      const panels = await page.$$eval('.experiment-banner .banner-panel', elements => elements.map(el => {
-        const rect = el.getBoundingClientRect();
-        return { left: rect.left, right: rect.right, width: rect.width };
-      }));
-      assert.equal(panels.length, 3, 'Banner should show three matching experiment channels');
-      assert.ok(Math.max(...panels.map(panel => panel.width)) - Math.min(...panels.map(panel => panel.width)) <= 1, 'Banner columns must have equal widths');
-      assert.ok(panels[0].right <= panels[1].left + 1 && panels[1].right <= panels[2].left + 1, 'Banner channels must remain side by side');
+      const panels = await checkBannerGrid(page, width);
       bannerSources = await page.$$eval('.experiment-banner video', elements => elements.map(el => el.currentSrc || el.src || el.querySelector('source')?.src));
-      assert.equal(bannerSources.length, 3, 'Each experiment channel needs its own video');
+      assert.equal(bannerSources.length, 4, 'Each task needs its own paired video');
+      assert.equal(new Set(bannerSources).size, 4, 'Four distinct tasks should be shown');
       assert.ok(bannerSources.every(source => source.startsWith(origin + '/')), 'Banner media should use local site resources');
       await page.$eval('.research-footer', el => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
       await page.waitForFunction(() => document.querySelector('.experiment-banner').getBoundingClientRect().bottom <= 0);
@@ -125,13 +143,15 @@ async function main() {
         return rect.top >= 0 && rect.bottom <= innerHeight;
       });
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      assert.ok(await page.$$eval('.experiment-banner video', elements => elements.length === 3 && elements.every(el => el.paused)), 'Reduced motion must prevent every channel from autoplaying');
+      assert.ok(await page.$$eval('.experiment-banner video', elements => elements.length === 4 && elements.every(el => el.paused)), 'Reduced motion must prevent every task video from autoplaying');
       assert.ok(await page.$$eval('.experiment-banner video', elements => elements.every(el => el.muted)), 'Every ambient channel must stay muted');
       await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
       await page.waitForFunction(() => {
         const videos = [...document.querySelectorAll('.experiment-banner video')];
-        return videos.length === 3 && videos.every(video => !video.paused && video.currentTime > 0.05);
+        return videos.length === 4 && videos.every(video => !video.paused && video.currentTime > 0.05);
       }, { timeout: 10000 });
+      const taskDurations = await page.$$eval('.experiment-banner video', elements => elements.map(video => video.duration));
+      assert.ok(taskDurations.every(duration => Number.isFinite(duration) && duration > 0 && duration <= 10.5), 'Task loops must not retain the original montage duration');
       await page.$eval('.research-footer', el => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
       await page.waitForFunction(() => [...document.querySelectorAll('.experiment-banner video')].every(video => video.paused));
       await page.$eval('.experiment-banner', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
@@ -142,20 +162,31 @@ async function main() {
       assert.ok(await page.evaluate(() => Boolean(document.querySelector('#research-interests').compareDocumentPosition(document.querySelector('#selected-work')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'Research interests should precede publications');
       researchParagraphs = await checkResearchProse(page, researchParagraphs);
       await checkNoOverflow(page, width, 'Visible research prose');
-      await page.$eval('.learning-demo', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-      await page.waitForFunction(() => document.querySelector('.learning-demo').dataset.phase === 'complete');
-      assert.ok(await page.$eval('.demo-scene', el => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0), 'Human-to-robot demonstration should be visible');
+      assert.equal(await page.$('.learning-demo'), null, 'Standalone demonstration should be removed');
+      assert.equal(await page.$('.demo-replay'), null, 'Decorative research background should not have Replay controls');
+      await page.$eval('.research-atmosphere', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await page.waitForSelector('canvas.research-stars[data-ready="true"]');
+      assert.equal(await page.$eval('canvas.research-stars', el => el.getAttribute('aria-hidden')), 'true', 'Research canvas must be decorative');
+      await page.waitForFunction(() => document.querySelector('.research-atmosphere').dataset.motion === 'reduced');
+      const pointer = await page.$eval('.research-atmosphere', el => {
+        const rect = el.getBoundingClientRect();
+        return { x: Math.max(1, Math.min(innerWidth - 1, rect.right - 30)), y: Math.max(1, Math.min(innerHeight - 1, rect.top + rect.height / 2)) };
+      });
+      await page.mouse.move(pointer.x, pointer.y);
+      await checkResearchProse(page, researchParagraphs);
       if (width === 390) {
         await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
-        await page.click('.demo-replay');
-        await page.waitForFunction(() => document.querySelector('.learning-demo').dataset.phase === 'playing', { timeout: 2000 });
+        await page.waitForFunction(() => document.querySelector('.research-atmosphere').dataset.motion === 'running');
         await checkResearchProse(page, researchParagraphs);
-        await page.waitForFunction(() => document.querySelector('.learning-demo').dataset.phase === 'complete', { timeout: 9000 });
+        await page.$eval('.research-footer', el => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
+        await page.waitForFunction(() => document.querySelector('.research-atmosphere').dataset.motion === 'paused');
+        await page.$eval('.research-atmosphere', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
         await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+        await page.waitForFunction(() => document.querySelector('.research-atmosphere').dataset.motion === 'reduced');
       }
       await checkResearchProse(page, researchParagraphs);
-      await checkNoOverflow(page, width, 'Human-to-robot demonstration');
-      await page.$('.learning-demo').then(demo => demo.screenshot({ path: path.join(output, `learning-demo-${width}.png`) }));
+      await checkNoOverflow(page, width, 'Decorative research canvas');
+      await page.$('.research-atmosphere').then(area => area.screenshot({ path: path.join(output, `research-area-${width}.png`) }));
 
       const accounts = await page.$$('.contact-account');
       assert.equal(accounts.length, 2, 'WeChat and Discord contact details should be available');
@@ -185,22 +216,37 @@ async function main() {
       assert.equal(await page.$('.research-brand'), null, 'No initials logo');
       assert.equal(await page.$('#tactile-study'), null, 'Removed standalone interactive sketch');
       await checkResearchProse(page, researchParagraphs);
-      report.interactions.push({ width, autoplay: true, offscreenPause: true, reducedMotionPause: true, bannerColumns: panels, researchProseVisible: true, staticDemoVisible: true, demoReplayChecked: width === 390, wechatQR: true, discordUsername: username, copyStatus, escapeClosesContacts: true });
+      report.interactions.push({ width, autoplay: true, offscreenPause: true, reducedMotionPause: true, bannerColumns: panels, taskDurations, researchProseVisible: true, decorativeCanvasReady: true, canvasMotionChecked: width === 390, wechatQR: true, discordUsername: username, copyStatus, escapeClosesContacts: true });
       // Full-page capture can temporarily resize Chrome's viewport and disturb
       // IntersectionObserver; capture only after playback interactions finish.
-      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+      await page.evaluate(() => { document.activeElement?.blur(); window.scrollTo({ top: 0, behavior: 'instant' }); });
       await page.screenshot({ path: path.join(output, `home-${width}-viewport.png`) });
       await page.screenshot({ path: path.join(output, `home-${width}-full.png`), fullPage: true });
 
+    }
+    // Inspect intermediate breakpoints without repeating every interaction.
+    for (const width of [1024, 768]) {
+      await page.setViewport({ width, height: 1000, deviceScaleFactor: 1 });
+      await page.goto(origin, { waitUntil: 'networkidle0' });
+      await loadImages(page);
+      await checkLayout(page, width);
+      await checkBannerGrid(page, width);
+      await checkResearchProse(page, researchParagraphs);
+      await page.$eval('.research-atmosphere', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await page.waitForSelector('canvas.research-stars[data-ready="true"]');
+      await page.$('.research-atmosphere').then(area => area.screenshot({ path: path.join(output, `research-area-${width}.png`) }));
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+      await page.screenshot({ path: path.join(output, `home-${width}-viewport.png`) });
+      await page.screenshot({ path: path.join(output, `home-${width}-full.png`), fullPage: true });
     }
     const noScript = await browser.newPage();
     await noScript.setJavaScriptEnabled(false);
     await noScript.setViewport({ width: 390, height: 844 });
     await noScript.goto(origin, { waitUntil: 'networkidle0' });
     await checkResearchProse(noScript, researchParagraphs);
-    assert.ok(await noScript.$eval('.demo-scene', el => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0), 'Demonstration must remain visible without JavaScript');
+    assert.equal(await noScript.$eval('canvas.research-stars', el => el.getAttribute('aria-hidden')), 'true', 'Non-JavaScript reading should not depend on decorative canvas content');
     await checkNoOverflow(noScript, 390, 'JavaScript-disabled research content');
-    report.noJavaScript = { researchProseVisible: true, demonstrationVisible: true };
+    report.noJavaScript = { researchProseVisible: true, canvasDecorative: true };
     await noScript.close();
     for (const resource of ['/files/vista/vista-corl-2026-poster.pdf', '/files/kenny-wong-cv.pdf', ...bannerSources.map(source => new URL(source).pathname), '/robots.txt', '/sitemap.xml']) {
       const response = await fetch(origin + resource);
@@ -236,6 +282,12 @@ async function main() {
         };
       });
     }).catch(() => null);
+    if (page) report.researchCanvas = await page.evaluate(() => ({
+      motion: document.querySelector('.research-atmosphere')?.dataset.motion,
+      ready: document.querySelector('.research-stars')?.dataset.ready,
+      reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      documentHidden: document.hidden
+    })).catch(() => null);
     throw error;
   } finally {
     await fs.writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2));

@@ -1,9 +1,11 @@
 <section id="research-interests" class="academic-section research-interests" aria-labelledby="interests-title">
   <div class="academic-section-heading"><h2 id="interests-title">Research interests</h2></div>
-  <div class="research-prose">
-  <p>My research aims to develop “persistent” and “generalist” robots that continually learn and adapt through real-world interaction. I focus on two complementary challenges: grounding contact-rich manipulation in visual and tactile feedback, and enabling data-efficient policy adaptation through imitation and reinforcement learning. In the long term, I am interested in integrating these capabilities with vision-language-action (VLA) models/agents to enable robots to acquire and refine physical skills across novel tasks and environments.</p>
-  <p>As an MPhil student, I am exploring how to incorporate a learned policy into an agent framework so that a robot can respond to contact without waiting for the agent to make each correction. The agent could infer a high-level strategy from a few demonstrations and update it at a low frequency. Between updates, the policy could carry out this strategy through closed-loop control, using the latest tactile feedback to adjust the robot’s motion in real time.</p>
+  <div class="research-atmosphere">
+    <canvas class="research-stars" aria-hidden="true"></canvas>
+    <div class="research-prose">
+  <p>My research aims to develop <span class="research-emphasis" data-research-focus="vision">“persistent” and “generalist” robots</span> that continually learn and adapt through real-world interaction. I focus on two complementary challenges: grounding contact-rich manipulation in <span class="research-emphasis" data-research-focus="sensing">visual and tactile feedback</span>, and enabling <span class="research-emphasis" data-research-focus="adaptation">data-efficient policy adaptation</span> through imitation and reinforcement learning. In the long term, I am interested in integrating these capabilities with vision-language-action (VLA) models/agents to enable robots to acquire and refine physical skills across novel tasks and environments.</p>
+  <p>As an MPhil student, I am exploring how to incorporate a learned policy into an agent framework so that a robot can respond to contact without waiting for the agent to make each correction. The agent could infer a high-level strategy from a few demonstrations and update it at a low frequency. Between updates, the policy could carry out this strategy through <span class="research-emphasis" data-research-focus="control">closed-loop control</span>, using the latest tactile feedback to adjust the robot’s motion in real time.</p>
+    </div>
   </div>
-  {% include learning-demo.html %}
   {% include contact-links.html %}
 </section>
