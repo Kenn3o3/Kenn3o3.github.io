@@ -47,10 +47,13 @@ redirect_from:
   </div>
   <aside class="academic-sidebar" aria-label="News and academic background">
     <section id="news"><h2>News</h2><ul class="compact-news">
-      <li><time datetime="2026-12">12 / 2026</time><p><a href="{{ '/files/vista/vista-corl-2026-poster.pdf?v=20261208' | relative_url }}">VISTA poster</a> available for CoRL 2026.</p></li>
-      <li><time datetime="2026-11">11 / 2026</time><p><a href="https://arxiv.org/abs/2606.20135">FAFM</a> at NeurIPS 2026; updated paper and code released.</p></li>
-      <li><time datetime="2026-09">09 / 2026</time><p><a href="https://vista-paper.github.io/">VISTA</a> accepted to CoRL; our <a href="https://doi.org/10.1145/3856802">simulator survey</a> accepted to ACM CSUR.</p></li>
-      <li><time datetime="2026-08">08 / 2026</time><p>Started my MPhil at CUHK with Prof. Qi Dou.</p></li>
+      <li><time datetime="2026-11">11 / 2026</time><p><a href="https://arxiv.org/abs/2606.20135">FAFM</a> at NeurIPS 2026.</p></li>
+      <li><time datetime="2026-09">09 / 2026</time><p>Our <a href="https://doi.org/10.1145/3856802">simulator survey</a> accepted to ACM CSUR.</p></li>
+      <li><time datetime="2026-09">09 / 2026</time><p><a href="https://vista-paper.github.io/">VISTA</a> accepted to CoRL 2026.</p></li>
+      <li><time datetime="2026">2026</time><p>Admitted to the MPhil in Computer Science and Engineering at CUHK, supervised by Prof. Qi Dou.</p></li>
+      <li><time datetime="2026-07">07 / 2026</time><p>Graduated from CUHK with an MSc in Computer Science.</p></li>
+      <li><time datetime="2025">2025</time><p>Admitted to the MSc in Computer Science at CUHK.</p></li>
+      <li><time datetime="2025-06">06 / 2025</time><p>Graduated from CityU with a BSc in Computer Science.</p></li>
     </ul></section>
     <section id="education"><h2>Education</h2><ul class="compact-records">
       <li><div class="institution-heading">{% include institution-mark.html institution='cuhk' %}<div><span class="record-date">2026–present</span><strong>CUHK</strong><p>MPhil, Computer Science &amp; Engineering<br>Supervisor: Qi Dou</p></div></div></li>
