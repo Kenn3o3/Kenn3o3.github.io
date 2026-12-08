@@ -20,10 +20,10 @@ redirect_from:
   <figure class="profile-photo"><img src="{{ '/images/profile_pic.jpg' | relative_url }}" width="150" height="170" alt="Kenny Wong"></figure>
 </section>
 
-<figure class="experiment-banner" aria-label="Robot manipulation and tactile sensing experiments">
-  <video muted loop playsinline preload="metadata" poster="{{ '/images/research/banner.webp' | relative_url }}" aria-hidden="true" tabindex="-1"><source src="{{ '/files/research/banner.mp4' | relative_url }}" type="video/mp4"></video>
-  <div class="banner-shade" aria-hidden="true"></div>
-  <figcaption><span>Robot manipulation</span><span>Visual feedback</span><span>Tactile sensing</span></figcaption>
+<figure class="experiment-banner" aria-label="Synchronized robot, wrist-camera, and tactile views of a jar manipulation experiment">
+  <div class="banner-panel banner-panel--robot"><video muted loop playsinline preload="metadata" poster="{{ '/images/research/banner-robot.webp' | relative_url }}" aria-hidden="true" tabindex="-1"><source src="{{ '/files/research/banner-robot.mp4' | relative_url }}" type="video/mp4"></video><span class="banner-label">Robot view</span></div>
+  <div class="banner-panel banner-panel--visual"><video muted loop playsinline preload="metadata" poster="{{ '/images/research/banner-visual.webp' | relative_url }}" aria-hidden="true" tabindex="-1"><source src="{{ '/files/research/banner-visual.mp4' | relative_url }}" type="video/mp4"></video><span class="banner-label">Wrist view</span></div>
+  <div class="banner-panel banner-panel--tactile"><video muted loop playsinline preload="metadata" poster="{{ '/images/research/banner-tactile.webp' | relative_url }}" aria-hidden="true" tabindex="-1"><source src="{{ '/files/research/banner-tactile.mp4' | relative_url }}" type="video/mp4"></video><span class="banner-label">Tactile</span></div>
 </figure>
 
 <div class="academic-columns">

@@ -37,18 +37,18 @@ async function checkNoOverflow(page, width, state) {
   assert.ok(scrollWidth <= width + 2, `${state} causes horizontal overflow at ${width}px (${scrollWidth}px)`);
 }
 
-async function checkSelectedTopic(page, index) {
-  const state = await page.evaluate(() => ({
-    tabs: [...document.querySelectorAll('.topic-tab')].map(tab => ({
-      selected: tab.getAttribute('aria-selected'), tabIndex: tab.tabIndex,
-      panel: tab.getAttribute('aria-controls')
-    })),
-    visible: [...document.querySelectorAll('.topic-panel')].filter(panel => !panel.hidden).map(panel => panel.id)
-  }));
-  assert.equal(state.tabs.length, 3, 'Three research directions should be available');
-  assert.deepEqual(state.visible, [state.tabs[index].panel], 'Only the selected research panel should be visible');
-  assert.deepEqual(state.tabs.map(tab => tab.selected), state.tabs.map((_, i) => String(i === index)));
-  assert.deepEqual(state.tabs.map(tab => tab.tabIndex), state.tabs.map((_, i) => i === index ? 0 : -1));
+async function checkResearchProse(page, expected) {
+  const paragraphs = await page.$$eval('.research-prose > p', elements => elements.map(el => ({
+    text: el.textContent.trim(),
+    visible: el.getBoundingClientRect().height > 0 && getComputedStyle(el).visibility !== 'hidden'
+  })));
+  assert.equal(paragraphs.length, 2, 'Both original research paragraphs should be present');
+  assert.ok(paragraphs.every(paragraph => paragraph.visible && paragraph.text), 'Both research paragraphs must stay visible');
+  const text = paragraphs.map(paragraph => paragraph.text);
+  if (expected) assert.deepEqual(text, expected, 'Interaction must not replace or hide research prose');
+  assert.equal(await page.$('#research-interests [role="tablist"]'), null, 'Research text should not use tabs');
+  assert.equal(await page.$('#research-interests .topic-panel'), null, 'Research text should not use hidden panels');
+  return text;
 }
 
 async function main() {
@@ -89,6 +89,8 @@ async function main() {
       if (route === '/projects/fafm') assert.equal(metadata.citations.length, 15, 'FAFM citation author list');
     }
 
+    let researchParagraphs;
+    let bannerSources;
     for (const width of [1440, 390, 320]) {
       await page.setViewport({ width, height: width === 1440 ? 1000 : 844, deviceScaleFactor: 1 });
       await page.goto(origin, { waitUntil: 'networkidle0' });
@@ -105,6 +107,16 @@ async function main() {
       assert.deepEqual(layout.brokenImages, [], `Broken images at ${width}px`);
 
       assert.equal(await page.$('.banner-toggle'), null, 'Ambient footage should not have a Play/Pause button');
+      const panels = await page.$$eval('.experiment-banner .banner-panel', elements => elements.map(el => {
+        const rect = el.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, width: rect.width };
+      }));
+      assert.equal(panels.length, 3, 'Banner should show three matching experiment channels');
+      assert.ok(Math.max(...panels.map(panel => panel.width)) - Math.min(...panels.map(panel => panel.width)) <= 1, 'Banner columns must have equal widths');
+      assert.ok(panels[0].right <= panels[1].left + 1 && panels[1].right <= panels[2].left + 1, 'Banner channels must remain side by side');
+      bannerSources = await page.$$eval('.experiment-banner video', elements => elements.map(el => el.currentSrc || el.src || el.querySelector('source')?.src));
+      assert.equal(bannerSources.length, 3, 'Each experiment channel needs its own video');
+      assert.ok(bannerSources.every(source => source.startsWith(origin + '/')), 'Banner media should use local site resources');
       await page.$eval('.research-footer', el => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
       await page.waitForFunction(() => document.querySelector('.experiment-banner').getBoundingClientRect().bottom <= 0);
       await page.$eval('.experiment-banner', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
@@ -113,35 +125,37 @@ async function main() {
         return rect.top >= 0 && rect.bottom <= innerHeight;
       });
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      assert.equal(await page.$eval('.experiment-banner video', el => el.paused), true, 'Reduced motion must prevent autoplay');
-      assert.equal(await page.$eval('.experiment-banner video', el => el.muted), true, 'Ambient footage must stay muted');
+      assert.ok(await page.$$eval('.experiment-banner video', elements => elements.length === 3 && elements.every(el => el.paused)), 'Reduced motion must prevent every channel from autoplaying');
+      assert.ok(await page.$$eval('.experiment-banner video', elements => elements.every(el => el.muted)), 'Every ambient channel must stay muted');
       await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
       await page.waitForFunction(() => {
-        const video = document.querySelector('.experiment-banner video');
-        return !video.paused && video.currentTime > 0.05;
+        const videos = [...document.querySelectorAll('.experiment-banner video')];
+        return videos.length === 3 && videos.every(video => !video.paused && video.currentTime > 0.05);
       }, { timeout: 10000 });
       await page.$eval('.research-footer', el => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
-      await page.waitForFunction(() => document.querySelector('.experiment-banner video').paused);
+      await page.waitForFunction(() => [...document.querySelectorAll('.experiment-banner video')].every(video => video.paused));
       await page.$eval('.experiment-banner', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-      await page.waitForFunction(() => !document.querySelector('.experiment-banner video').paused);
+      await page.waitForFunction(() => [...document.querySelectorAll('.experiment-banner video')].every(video => !video.paused));
       await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
-      await page.waitForFunction(() => document.querySelector('.experiment-banner video').paused);
+      await page.waitForFunction(() => [...document.querySelectorAll('.experiment-banner video')].every(video => video.paused));
 
       assert.ok(await page.evaluate(() => Boolean(document.querySelector('#research-interests').compareDocumentPosition(document.querySelector('#selected-work')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'Research interests should precede publications');
-      await page.waitForSelector('.topic-selector[role="tablist"]');
-      await checkSelectedTopic(page, 0);
-      for (const index of [1, 2, 0]) {
-        const tabs = await page.$$('.topic-tab');
-        await tabs[index].click();
-        await checkSelectedTopic(page, index);
-        await checkNoOverflow(page, width, `Research panel ${index + 1}`);
+      researchParagraphs = await checkResearchProse(page, researchParagraphs);
+      await checkNoOverflow(page, width, 'Visible research prose');
+      await page.$eval('.learning-demo', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await page.waitForFunction(() => document.querySelector('.learning-demo').dataset.phase === 'complete');
+      assert.ok(await page.$eval('.demo-scene', el => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0), 'Human-to-robot demonstration should be visible');
+      if (width === 390) {
+        await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
+        await page.click('.demo-replay');
+        await page.waitForFunction(() => document.querySelector('.learning-demo').dataset.phase === 'playing', { timeout: 2000 });
+        await checkResearchProse(page, researchParagraphs);
+        await page.waitForFunction(() => document.querySelector('.learning-demo').dataset.phase === 'complete', { timeout: 9000 });
+        await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
       }
-      await page.focus('.topic-tab');
-      for (const [key, index] of [['ArrowRight', 1], ['ArrowLeft', 0], ['End', 2], ['Home', 0]]) {
-        await page.keyboard.press(key);
-        await checkSelectedTopic(page, index);
-        assert.equal(await page.evaluate(() => [...document.querySelectorAll('.topic-tab')].indexOf(document.activeElement)), index, key + ' must move tab focus');
-      }
+      await checkResearchProse(page, researchParagraphs);
+      await checkNoOverflow(page, width, 'Human-to-robot demonstration');
+      await page.$('.learning-demo').then(demo => demo.screenshot({ path: path.join(output, `learning-demo-${width}.png`) }));
 
       const accounts = await page.$$('.contact-account');
       assert.equal(accounts.length, 2, 'WeChat and Discord contact details should be available');
@@ -170,7 +184,8 @@ async function main() {
       assert.equal(await accounts[1].evaluate(el => el.open), false, 'Escape must close Discord details');
       assert.equal(await page.$('.research-brand'), null, 'No initials logo');
       assert.equal(await page.$('#tactile-study'), null, 'Removed standalone interactive sketch');
-      report.interactions.push({ width, autoplay: true, offscreenPause: true, reducedMotionPause: true, researchTabs: true, keyboardNavigation: true, wechatQR: true, discordUsername: username, copyStatus, escapeClosesContacts: true });
+      await checkResearchProse(page, researchParagraphs);
+      report.interactions.push({ width, autoplay: true, offscreenPause: true, reducedMotionPause: true, bannerColumns: panels, researchProseVisible: true, staticDemoVisible: true, demoReplayChecked: width === 390, wechatQR: true, discordUsername: username, copyStatus, escapeClosesContacts: true });
       // Full-page capture can temporarily resize Chrome's viewport and disturb
       // IntersectionObserver; capture only after playback interactions finish.
       await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
@@ -178,7 +193,16 @@ async function main() {
       await page.screenshot({ path: path.join(output, `home-${width}-full.png`), fullPage: true });
 
     }
-    for (const resource of ['/files/vista/vista-corl-2026-poster.pdf', '/files/kenny-wong-cv.pdf', '/files/research/banner.mp4', '/robots.txt', '/sitemap.xml']) {
+    const noScript = await browser.newPage();
+    await noScript.setJavaScriptEnabled(false);
+    await noScript.setViewport({ width: 390, height: 844 });
+    await noScript.goto(origin, { waitUntil: 'networkidle0' });
+    await checkResearchProse(noScript, researchParagraphs);
+    assert.ok(await noScript.$eval('.demo-scene', el => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0), 'Demonstration must remain visible without JavaScript');
+    await checkNoOverflow(noScript, 390, 'JavaScript-disabled research content');
+    report.noJavaScript = { researchProseVisible: true, demonstrationVisible: true };
+    await noScript.close();
+    for (const resource of ['/files/vista/vista-corl-2026-poster.pdf', '/files/kenny-wong-cv.pdf', ...bannerSources.map(source => new URL(source).pathname), '/robots.txt', '/sitemap.xml']) {
       const response = await fetch(origin + resource);
       assert.equal(response.status, 200, resource + ' must be available');
       await response.arrayBuffer();
@@ -200,16 +224,17 @@ async function main() {
     report.passed = false;
     report.failure = error.stack;
     if (page) report.media = await page.evaluate(() => {
-      const video = document.querySelector('.experiment-banner video');
-      const rect = video?.getBoundingClientRect();
-      return video ? {
+      return [...document.querySelectorAll('.experiment-banner video')].map(video => {
+        const rect = video.getBoundingClientRect();
+        return {
         paused: video.paused, currentTime: video.currentTime,
         readyState: video.readyState, networkState: video.networkState,
         currentSrc: video.currentSrc, muted: video.muted,
         error: video.error && { code: video.error.code, message: video.error.message },
         hidden: document.hidden, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
         bounds: { top: rect.top, bottom: rect.bottom, viewportHeight: innerHeight }
-      } : null;
+        };
+      });
     }).catch(() => null);
     throw error;
   } finally {

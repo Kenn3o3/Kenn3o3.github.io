@@ -1,0 +1,39 @@
+<figure class="learning-demo" data-phase="complete" aria-labelledby="demo-caption">
+  <figcaption id="demo-caption"><span>Human demonstration <span aria-hidden="true">→</span> Robot execution <small>A research vision</small></span><button class="demo-replay" type="button" hidden aria-label="Replay the six-second human-to-robot illustration">Replay <span aria-hidden="true">↻</span></button></figcaption>
+  <svg class="demo-scene" viewBox="0 0 720 190" role="img" aria-labelledby="demo-title demo-description">
+    <title id="demo-title">Learning from a human demonstration</title>
+    <desc id="demo-description">A person demonstrates placing an object in a tray. A robot repeats the action and continues working while the person reads. This illustrates a research goal, not an experimental result.</desc>
+    <defs><pattern id="demo-grid" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".7" fill="#dce4ec"/></pattern></defs>
+    <rect x="0" y="0" width="720" height="190" fill="url(#demo-grid)"/>
+    <g fill="none" stroke="#b5c1cf" stroke-width="2" stroke-linecap="round">
+      <path d="M129 164H300M143 164V184M286 164V184M509 164H680M523 164V184M666 164V184"/>
+      <path d="M209 153V163H251V153M589 153V163H631V153"/>
+      <path d="M328 96H390M383 91L390 96L383 101" stroke="#9cacc0"/>
+    </g>
+    <g class="demo-human" fill="none" stroke="#65788d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="86" cy="55" r="13" fill="#fff"/>
+      <path d="M87 69L86 125M85 124L68 179M87 124L105 179M76 81L66 110L78 124"/>
+      <path class="human-arm" d="M98 86L161 82L229 143"/>
+      <path d="M77 81Q88 75 98 86"/>
+    </g>
+    <g class="human-reading" fill="none" stroke="#65788d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M91 83L105 99L125 101M75 83L69 108L105 109"/>
+      <path d="M105 94L121 99L138 94V116L121 121L105 116Z" fill="#fff"/>
+      <path d="M121 99V121"/>
+    </g>
+    <rect class="human-object" x="221" y="143" width="18" height="18" rx="3" fill="#c98d5f"/>
+    <path d="M161 145Q194 85 230 143" fill="none" stroke="#bdcbd9" stroke-width="1.5" stroke-dasharray="3 5"/>
+    <g class="demo-robot" fill="none" stroke="#345c87" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="450" y="42" width="31" height="26" rx="8" fill="#eef3f8"/>
+      <circle cx="459" cy="54" r="2" fill="#345c87" stroke="none"/><circle cx="471" cy="54" r="2" fill="#345c87" stroke="none"/>
+      <path d="M465 36V41M451 79H479L484 125H446ZM451 126L444 176H433M478 126L485 176H495M448 86L432 109L443 125" fill="#eef3f8"/>
+      <path class="robot-arm" d="M478 86L540 76L609 125"/>
+      <circle cx="478" cy="86" r="5" fill="#fff"/>
+      <circle class="robot-elbow" cx="540" cy="76" r="4" fill="#fff"/>
+      <path class="robot-gripper" d="M602 121V127M616 121V127"/>
+    </g>
+    <rect class="robot-placed" x="601" y="143" width="18" height="18" rx="3" fill="#7b9fc0"/>
+    <rect class="robot-object" x="601" y="124" width="18" height="18" rx="3" fill="#345c87"/>
+    <g class="demo-transfer" fill="#557fa7"><circle cx="341" cy="96" r="3"/><circle cx="357" cy="96" r="3"/><circle cx="373" cy="96" r="3"/></g>
+  </svg>
+</figure>

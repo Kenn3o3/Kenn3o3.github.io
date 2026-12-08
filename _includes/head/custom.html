@@ -1,4 +1,8 @@
-<link rel="icon" href="data:,">
+<link rel="icon" href="{{ '/favicon.ico' | relative_url }}" sizes="16x16 32x32 48x48">
+<link rel="icon" type="image/png" sizes="48x48" href="{{ '/images/favicon-48x48.png' | relative_url }}">
+<link rel="icon" type="image/png" sizes="96x96" href="{{ '/images/favicon-96x96.png' | relative_url }}">
+<link rel="apple-touch-icon" sizes="180x180" href="{{ '/images/apple-touch-icon.png' | relative_url }}">
+<link rel="manifest" href="{{ '/images/manifest.json' | relative_url }}">
 <meta name="theme-color" content="#ffffff">
 {% if page.layout != 'research' %}<link rel="stylesheet" href="{{ '/assets/css/academicons.css' | relative_url }}">{% endif %}
 {% if page.mathjax or content contains '$$' or content contains '\(' or content contains '\[' %}

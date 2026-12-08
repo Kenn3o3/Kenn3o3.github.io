@@ -2,31 +2,38 @@
 (() => {
   const banner = document.querySelector('.experiment-banner');
   if (!banner) return;
-  const video = banner.querySelector('video');
-  if (!video) return;
+  const videos = [...banner.querySelectorAll('video')];
+  if (!videos.length) return;
+  const clock = videos[0];
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let visible = false;
   let pending = false;
   let request = 0;
-  video.muted = true;
-  video.defaultMuted = true;
+  videos.forEach(video => { video.muted = true; video.defaultMuted = true; });
+  const sync = () => videos.slice(1).forEach(video => {
+    if (video.readyState > 0 && Math.abs(video.currentTime - clock.currentTime) > .18) video.currentTime = clock.currentTime;
+  });
+  clock.addEventListener('timeupdate', sync);
 
   const pause = () => {
     request++;
     pending = false;
-    video.pause();
+    videos.forEach(video => video.pause());
   };
   const update = () => {
     if (!visible || document.hidden || reduced.matches) {
       pause();
       return;
     }
-    if (pending || !video.paused) return;
+    if (pending || videos.every(video => !video.paused)) return;
     const current = ++request;
     pending = true;
     // Autoplay restrictions or an interrupted request leave the poster visible.
-    video.play().catch(() => {}).finally(() => {
-      if (current === request) pending = false;
+    sync();
+    Promise.allSettled(videos.map(video => video.play())).then(results => {
+      if (current !== request) return;
+      pending = false;
+      if (results.some(result => result.status === 'rejected')) pause();
     });
   };
 

@@ -1,45 +1,5 @@
-/* Progressive enhancement: research text and contact details also work without JS. */
+/* Contact details remain usable without JavaScript. */
 (() => {
-  const topics = document.querySelector('.research-topics');
-  if (!topics) return;
-  const selector = topics.querySelector('.topic-selector');
-  const tabs = [...selector.querySelectorAll('.topic-tab')];
-  const panels = [...topics.querySelectorAll('.topic-panel')];
-
-  const selectTopic = selected => {
-    tabs.forEach((tab, index) => {
-      const active = index === selected;
-      tab.setAttribute('aria-selected', String(active));
-      tab.tabIndex = active ? 0 : -1;
-      panels[index].hidden = !active;
-    });
-  };
-
-  selector.setAttribute('role', 'tablist');
-  tabs.forEach((tab, index) => {
-    tab.setAttribute('role', 'tab');
-    panels[index].setAttribute('role', 'tabpanel');
-    panels[index].setAttribute('aria-labelledby', tab.id);
-    panels[index].tabIndex = 0;
-    tab.addEventListener('click', () => selectTopic(index));
-    tab.addEventListener('keydown', event => {
-      let next;
-      switch (event.key) {
-        case 'ArrowRight': next = (index + 1) % tabs.length; break;
-        case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
-        case 'Home': next = 0; break;
-        case 'End': next = tabs.length - 1; break;
-        default: return;
-      }
-      event.preventDefault();
-      selectTopic(next);
-      tabs[next].focus();
-    });
-  });
-  selectTopic(0);
-  selector.hidden = false;
-  topics.classList.add('topics-ready');
-
   const accounts = [...document.querySelectorAll('.contact-account')];
   accounts.forEach(account => {
     account.addEventListener('toggle', () => {
