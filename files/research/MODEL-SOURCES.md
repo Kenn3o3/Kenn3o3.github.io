@@ -3,7 +3,8 @@
 These adapted models are a decorative human–robot illustration, not a recording
 of an experiment or a claim that the depicted robot was used in the publications.
 The texture-free GLB files retain the human skeleton and the robot’s rigid-link
-joint hierarchy. Each has an authored six-second waving loop. Browser interaction
+joint hierarchy. Each has a six-second loop containing three continuous, gentle
+hand waves without a resting interval. Browser interaction
 rotates the complete 3D composition while the joints animate.
 
 ## Human — Quaternius
@@ -23,7 +24,7 @@ rotates the complete 3D composition while the joints animate.
   Exported with Blender 5.3.1. The hand stays beside the head; loop endpoints match.
 - `human.glb`: 532,120 bytes; 14,318 triangles; one skinned mesh and 65 bones.
   `HumanWave` is a six-second clip with nine rotation tracks.
-- SHA-256: `dcc51715ee4ed4de14a8ab490b8a8f48467991edb8901717b9bd9e3e916d5683`.
+- SHA-256: `0b9d6bc8742dd5ff9b8372fe038ff849ba47aaa598194c7e713eee8b1f14c33c`.
 
 ## Robot — Unitree G1 / MuJoCo Menagerie
 
@@ -41,12 +42,16 @@ rotates the complete 3D composition while the joints animate.
 - `mesh.extras.exteriorTriangles[primitive]` stores a base64, LSB-first eligibility
   bitmask for surface-point sampling (1 = keep). Per-link visibility rays exclude
   buried CAD faces while preserving surfaces exposed by joint movement. 16,261 of
-  18,581 triangles remain eligible. The original geometry/rig/animation binary is
+  18,581 triangles remain eligible. The mask leaves geometry and rig data
   unchanged; a 50,000-sample audit retained all observed visible probes.
-- SHA-256: `f220c4e92415e11f40e7deabc67e834215cdc5c53dcb2a26006d53d8248fd7ab`.
+- SHA-256: `eacdc7c129d6176117fb9f9938f8ec6cfa786ebfd5f514ad003a214b25d16b75`.
 
 Both meshes use Y-up, face +Z, and have their feet at Y=0. Relative sizes are
 adjusted for the illustration; they are not physical measurements.
+
+The continuous-wave update replaces only the waving-arm rotation samples with an
+ungated two-second sinusoidal motion. It preserves the initial poses, slow body
+motion, mesh geometry, skin bindings and G1 exterior masks.
 
 Visible geometry consists only of round surface points, sampled by area with a
 shared minimum spacing to reduce clumping. Both figures use 2,900 samples per

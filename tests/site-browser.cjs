@@ -392,7 +392,46 @@ async function checkWavingScene(browser, origin) {
     } else {
       assert.ok(new Set(rotations.map(channel => channel.target.node)).size >= 2, 'The robot clip must articulate multiple nodes');
     }
-    return { name, joints: joints.size, rotationTracks: rotations.length, duration };
+    const binaryOffset = 28 + buffer.readUInt32LE(12);
+    const accessor = index => {
+      const spec = gltf.accessors[index], view = gltf.bufferViews[spec.bufferView];
+      assert.equal(spec.componentType, 5126, 'Animation samples must use floating-point values');
+      const size = spec.type === 'VEC4' ? 4 : 1, stride = view.byteStride || size * 4;
+      const offset = binaryOffset + (view.byteOffset || 0) + (spec.byteOffset || 0);
+      return Array.from({ length: spec.count }, (_, sample) => Array.from({ length: size }, (_, channel) => buffer.readFloatLE(offset + sample * stride + channel * 4)));
+    };
+    const tracks = rotations.map(channel => {
+      const sampler = gltf.animations[0].samplers[channel.sampler];
+      return { node: gltf.nodes[channel.target.node].name, times: accessor(sampler.input).map(value => value[0]), values: accessor(sampler.output) };
+    });
+    const normalize = q => { const length = Math.hypot(...q); return q.map(value => value / length); };
+    const angle = (a, b) => 2 * Math.acos(Math.min(1, Math.abs(normalize(a).reduce((sum, value, i) => sum + value * normalize(b)[i], 0)))) * 180 / Math.PI;
+    const pose = (track, time) => {
+      const phase = time % duration;
+      let next = track.times.findIndex(value => value >= phase); if (next <= 0) return track.values[0];
+      const a = normalize(track.values[next - 1]), b = normalize(track.values[next]);
+      const weight = (phase - track.times[next - 1]) / (track.times[next] - track.times[next - 1]);
+      let dot = a.reduce((sum, value, i) => sum + value * b[i], 0);
+      if (dot < 0) { b.forEach((value, i) => { b[i] = -value; }); dot = -dot; }
+      const theta = Math.acos(Math.min(1, dot)), denominator = Math.sin(theta);
+      const left = denominator < .0001 ? 1 - weight : Math.sin((1 - weight) * theta) / denominator;
+      const right = denominator < .0001 ? weight : Math.sin(weight * theta) / denominator;
+      return normalize(a.map((value, i) => value * left + b[i] * right));
+    };
+    const waving = tracks.filter(track => name === 'human' ? /^(lowerarm_r|hand_r)$/.test(track.node) : /^left_(elbow|wrist)/.test(track.node));
+    assert.ok(waving.length >= 2, name + ' needs articulated waving forearm and hand tracks');
+    let minimumActivity = Infinity;
+    for (let start = 0; start <= duration * 2 + .5; start += .25) {
+      const activity = Math.max(...waving.map(track => {
+        const first = pose(track, start);
+        return Math.max(...Array.from({ length: 10 }, (_, sample) => angle(first, pose(track, start + sample / 12))));
+      }));
+      minimumActivity = Math.min(minimumActivity, activity);
+    }
+    assert.ok(minimumActivity > .5, `${name}: waving forearm/hand must keep moving in every 0.75s window over more than two clip cycles (${minimumActivity.toFixed(3)} degrees minimum)`);
+    const seamDegrees = Math.max(...tracks.map(track => angle(track.values[0], track.values.at(-1))));
+    assert.ok(seamDegrees < .05, `${name}: the clip must meet smoothly at its loop seam (${seamDegrees.toFixed(3)} degrees)`);
+    return { name, joints: joints.size, rotationTracks: rotations.length, duration, minimumWavingDegrees: minimumActivity, seamDegrees };
   }));
   const page = await browser.newPage();
   page.on('pageerror', error => report.errors.push(error.message));
@@ -427,7 +466,13 @@ async function checkWavingScene(browser, origin) {
     });
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }, { name: 'prefers-color-scheme', value: 'dark' }]);
     await page.waitForFunction(() => window.__waveProbe.queued() > 0, { polling: 50 });
-    for (const frames of [1, 45, 45, 45]) {
+    const clockStep = 1000 / 30 + .1;
+    const quarterTicks = Array.from({ length: 53 }, (_, i) => Math.ceil(i * 250 / clockStep));
+    const seams = [6000, 12000].map(time => Math.floor(time / clockStep));
+    const ticks = [...new Set([...quarterTicks, ...seams.flatMap(tick => [tick - 1, tick, tick + 1, tick + 2])])].sort((a, b) => a - b);
+    let previousTick = -1;
+    for (const tick of ticks) {
+      const frames = tick - previousTick; previousTick = tick;
       await page.evaluate(frames => {
         window.__waveProbe.requested = true;
         window.__waveProbe.advance(frames);
@@ -435,19 +480,29 @@ async function checkWavingScene(browser, origin) {
       }, frames);
       assert.deepEqual(await sceneAngles(page), camera, 'Waving must not be simulated by changing the camera rotation');
     }
-    const motion = await page.evaluate(() => {
+    const motion = await page.evaluate(({ ticks, quarterTicks, seams }) => {
       const frames = window.__waveProbe.frames;
-      const changed = (a, b, side) => {
+      const at = tick => frames[ticks.indexOf(tick)];
+      const changed = (a, b, side, armsOnly = false) => {
         let count = 0;
-        for (let y = 0; y < a.height; y++) for (let x = side ? a.width / 2 | 0 : 0; x < (side ? a.width : a.width / 2); x++) {
+        for (let y = armsOnly ? Math.floor(a.height * .45) : 0; y < a.height; y++) for (let x = side ? a.width / 2 | 0 : 0; x < (side ? a.width : a.width / 2); x++) {
           const index = (y * a.width + x) * 4;
           if (a.pixels[index] !== b.pixels[index] || a.pixels[index + 1] !== b.pixels[index + 1] || a.pixels[index + 2] !== b.pixels[index + 2] || a.pixels[index + 3] !== b.pixels[index + 3]) count++;
         }
         return count;
       };
-      return { frames: frames.length, leftChanged: frames.slice(1).map(frame => changed(frames[0], frame, 0)), rightChanged: frames.slice(1).map(frame => changed(frames[0], frame, 1)) };
-    });
-    assert.equal(motion.frames, 4, 'Capture four controlled animation phases');
+      const armWindows = [0, 1].map(side => {
+        const deltas = quarterTicks.slice(1).map((tick, i) => changed(at(quarterTicks[i]), at(tick), side, true));
+        return Math.min(...deltas.slice(2).map((value, i) => value + deltas[i] + deltas[i + 1]));
+      });
+      const wrap = seams.flatMap(tick => [0, 1].map(side => ({ side, tick,
+        before: changed(at(tick - 1), at(tick), side), crossing: changed(at(tick), at(tick + 1), side), after: changed(at(tick + 1), at(tick + 2), side)
+      })));
+      return { frames: frames.length, leftChanged: frames.slice(1).map(frame => changed(frames[0], frame, 0)), rightChanged: frames.slice(1).map(frame => changed(frames[0], frame, 1)), armWindows, wrap };
+    }, { ticks, quarterTicks, seams });
+    assert.equal(motion.frames, ticks.length, 'Capture more than two full clip cycles');
+    assert.ok(motion.armWindows.every(count => count > 10), 'Both waving arms must visibly move during every 0.75s observation window');
+    assert.ok(motion.wrap.every(seam => seam.crossing <= Math.max(seam.before, seam.after) * 2 + 20), 'A loop boundary must not introduce an abrupt visual jump');
     assert.ok(motion.leftChanged.some(count => count > 10) && motion.rightChanged.some(count => count > 10), 'Both human and robot point clouds must visibly articulate at a fixed camera angle');
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'dark' }]);
     await page.waitForFunction(() => document.querySelector('.research-atmosphere').dataset.motion === 'reduced', { polling: 50 });
@@ -477,9 +532,9 @@ async function checkWavingScene(browser, origin) {
       return { pixels, rgb: sum.map(value => value / pixels) };
     }));
     assert.ok(robotColors.every(color => color.pixels > 0 && color.rgb[2] > color.rgb[0] + 8), 'G1 dots should remain visibly blue in dark and light themes');
-    report.waving = { assets, camera, ...motion, ...rendering, robotColors };
+    report.waving = { assets, camera, sampledSeconds: quarterTicks.at(-1) * clockStep / 1000, ...motion, ...rendering, robotColors };
     // Save the GPU-only frames for visual review of joint movement and dot density.
-    const captures = await page.evaluate(() => window.__waveProbe.frames.slice(0, 4).map(frame => {
+    const captures = await page.evaluate(indices => indices.map(index => window.__waveProbe.frames[index]).map(frame => {
       const raw = document.createElement('canvas'); raw.width = frame.width; raw.height = frame.height;
       const pixels = new Uint8ClampedArray(frame.pixels.length);
       for (let y = 0; y < frame.height; y++) pixels.set(frame.pixels.subarray(y * frame.width * 4, (y + 1) * frame.width * 4), (frame.height - 1 - y) * frame.width * 4);
@@ -492,7 +547,7 @@ async function checkWavingScene(browser, origin) {
       const composite = document.createElement('canvas'); composite.width = frame.width; composite.height = frame.height;
       const context = composite.getContext('2d'); context.fillStyle = '#15171b'; context.fillRect(0, 0, frame.width, frame.height); context.drawImage(raw, 0, 0);
       return composite.toDataURL('image/png').split(',')[1];
-    }));
+    }), [0, 2, 4, 6].map(index => ticks.indexOf(quarterTicks[index])));
     await Promise.all(captures.map((capture, index) => fs.writeFile(path.join(output, `wave-phase-${index}.png`), Buffer.from(capture, 'base64'))));
   } finally { await page.close(); }
 }
