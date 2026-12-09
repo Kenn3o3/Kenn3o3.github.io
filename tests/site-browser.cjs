@@ -291,6 +291,152 @@ async function checkSceneFallback(page, expectedParagraphs, reason) {
   await checkNoOverflow(page, 320, reason);
 }
 
+async function checkWavingScene(browser, origin) {
+  const assets = await Promise.all(['human', 'unitree-g1'].map(async name => {
+    const buffer = await fs.readFile(path.join(root, 'files/research', name + '.glb'));
+    assert.equal(buffer.readUInt32LE(0), 0x46546c67, name + ' must be a GLB');
+    const gltf = JSON.parse(buffer.subarray(20, 20 + buffer.readUInt32LE(12)).toString().trim());
+    const joints = new Set((gltf.skins || []).flatMap(skin => skin.joints));
+    const rotations = (gltf.animations || []).flatMap(animation => animation.channels.filter(channel => channel.target.path === 'rotation'));
+    const duration = Math.max(...(gltf.animations || []).flatMap(animation => animation.samplers.map(sampler => gltf.accessors[sampler.input].max?.[0] || 0)));
+    assert.ok(rotations.length >= 2 && duration >= 5.9 && duration <= 6.1, name + ' needs a six-second articulated wave clip');
+    if (name === 'human') {
+      assert.ok(joints.size && rotations.some(channel => joints.has(channel.target.node)), 'The human clip must animate skin joints');
+      assert.ok(gltf.nodes.some(node => node.skin !== undefined && gltf.meshes[node.mesh]?.primitives.some(primitive => primitive.attributes.JOINTS_0 !== undefined && primitive.attributes.WEIGHTS_0 !== undefined)), 'The human surface must have joint indices and skin weights');
+    } else {
+      assert.ok(new Set(rotations.map(channel => channel.target.node)).size >= 2, 'The robot clip must articulate multiple nodes');
+    }
+    return { name, joints: joints.size, rotationTracks: rotations.length, duration };
+  }));
+  const page = await browser.newPage();
+  page.on('pageerror', error => report.errors.push(error.message));
+  await page.setViewport({ width: 1440, height: 1000 });
+  await setAppearance(page, 'dark');
+  // Capture actual GPU output, excluding the independent star canvas. Recording
+  // primitive modes also distinguishes visible dots from solid color surfaces.
+  await page.evaluateOnNewDocument(() => {
+    const probe = window.__waveProbe = { frames: [], requested: false, pending: false, points: 0, colorSurfaces: 0, depthSurfaces: 0 };
+    for (const Context of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
+      if (!Context) continue;
+      for (const method of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
+        const original = Context.prototype[method];
+        if (!original) continue;
+        Context.prototype[method] = function (...args) {
+          const result = original.apply(this, args);
+          if (!this.canvas.closest?.('.research-figures')) return result;
+          if (args[0] === this.POINTS) probe.points++;
+          else if (this.getParameter(this.COLOR_WRITEMASK).some(Boolean)) probe.colorSurfaces++;
+          else probe.depthSurfaces++;
+          if (probe.requested && !probe.pending) {
+            probe.pending = true;
+            queueMicrotask(() => {
+              const width = this.drawingBufferWidth, height = this.drawingBufferHeight;
+              const pixels = new Uint8Array(width * height * 4);
+              this.readPixels(0, 0, width, height, this.RGBA, this.UNSIGNED_BYTE, pixels);
+              probe.frames.push({ width, height, pixels, premultiplied: this.getContextAttributes().premultipliedAlpha });
+              probe.requested = probe.pending = false;
+            });
+          }
+          return result;
+        };
+      }
+    }
+  });
+  try {
+    await page.goto(origin, { waitUntil: 'load' });
+    await page.$eval('.research-atmosphere', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await page.waitForSelector('.research-atmosphere[data-scene="ready"]', { timeout: 30000 });
+    await page.waitForSelector('.research-figures canvas[data-ready="true"]');
+    await page.click('.research-reset');
+    const camera = await sceneAngles(page);
+    // Only this isolated page uses a virtual RAF clock. This removes timing and
+    // background-throttling noise without adding a production animation API.
+    await page.evaluate(() => {
+      const probe = window.__waveProbe, callbacks = new Map();
+      let id = 1000000, now = performance.now();
+      requestAnimationFrame = callback => { callbacks.set(++id, callback); return id; };
+      cancelAnimationFrame = key => callbacks.delete(key);
+      probe.queued = () => callbacks.size;
+      probe.advance = frames => {
+        for (let frame = 0; frame < frames; frame++) {
+          now += 1000 / 30 + .1;
+          const pending = [...callbacks.values()]; callbacks.clear();
+          pending.forEach(callback => callback(now));
+        }
+      };
+    });
+    await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }, { name: 'prefers-color-scheme', value: 'dark' }]);
+    await page.waitForFunction(() => window.__waveProbe.queued() > 0, { polling: 50 });
+    for (const frames of [1, 45, 45, 45]) {
+      await page.evaluate(frames => {
+        window.__waveProbe.requested = true;
+        window.__waveProbe.advance(frames);
+        return new Promise(resolve => queueMicrotask(resolve));
+      }, frames);
+      assert.deepEqual(await sceneAngles(page), camera, 'Waving must not be simulated by changing the camera rotation');
+    }
+    const motion = await page.evaluate(() => {
+      const frames = window.__waveProbe.frames;
+      const changed = (a, b, side) => {
+        let count = 0;
+        for (let y = 0; y < a.height; y++) for (let x = side ? a.width / 2 | 0 : 0; x < (side ? a.width : a.width / 2); x++) {
+          const index = (y * a.width + x) * 4;
+          if (a.pixels[index] !== b.pixels[index] || a.pixels[index + 1] !== b.pixels[index + 1] || a.pixels[index + 2] !== b.pixels[index + 2] || a.pixels[index + 3] !== b.pixels[index + 3]) count++;
+        }
+        return count;
+      };
+      return { frames: frames.length, leftChanged: frames.slice(1).map(frame => changed(frames[0], frame, 0)), rightChanged: frames.slice(1).map(frame => changed(frames[0], frame, 1)) };
+    });
+    assert.equal(motion.frames, 4, 'Capture four controlled animation phases');
+    assert.ok(motion.leftChanged.some(count => count > 10) && motion.rightChanged.some(count => count > 10), 'Both human and robot point clouds must visibly articulate at a fixed camera angle');
+    await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'dark' }]);
+    await page.waitForFunction(() => document.querySelector('.research-atmosphere').dataset.motion === 'reduced', { polling: 50 });
+    for (const frames of [0, 60]) await page.evaluate(frames => {
+      const probe = window.__waveProbe; probe.advance(frames); probe.requested = true;
+      window.dispatchEvent(new CustomEvent('themechange'));
+      return new Promise(resolve => queueMicrotask(resolve));
+    }, frames);
+    const rendering = await page.evaluate(() => {
+      const probe = window.__waveProbe, [a, b] = probe.frames.slice(-2);
+      return { frozen: a.pixels.every((value, index) => value === b.pixels[index]), points: probe.points, colorSurfaces: probe.colorSurfaces, depthSurfaces: probe.depthSurfaces };
+    });
+    assert.ok(rendering.frozen, 'Reduced motion must freeze the articulated pose, including explicit redraws');
+    assert.ok(rendering.points > 0 && rendering.colorSurfaces === 0, 'Only point primitives may write visible figure colors; depth-only occlusion surfaces are allowed');
+    await page.evaluate(() => {
+      window.__waveProbe.requested = true;
+      document.querySelector('[data-theme-choice="light"]').click();
+      return new Promise(resolve => queueMicrotask(resolve));
+    });
+    const robotColors = await page.evaluate(() => window.__waveProbe.frames.slice(-2).map(frame => {
+      const sum = [0, 0, 0]; let pixels = 0;
+      for (let y = 0; y < frame.height; y++) for (let x = frame.width / 2 | 0; x < frame.width; x++) {
+        const index = (y * frame.width + x) * 4;
+        if (frame.pixels[index + 3] < 8) continue;
+        pixels++; for (let channel = 0; channel < 3; channel++) sum[channel] += frame.pixels[index + channel];
+      }
+      return { pixels, rgb: sum.map(value => value / pixels) };
+    }));
+    assert.ok(robotColors.every(color => color.pixels > 0 && color.rgb[2] > color.rgb[0] + 8), 'G1 dots should remain visibly blue in dark and light themes');
+    report.waving = { assets, camera, ...motion, ...rendering, robotColors };
+    // Save the GPU-only frames for visual review of joint movement and dot density.
+    const captures = await page.evaluate(() => window.__waveProbe.frames.slice(0, 4).map(frame => {
+      const raw = document.createElement('canvas'); raw.width = frame.width; raw.height = frame.height;
+      const pixels = new Uint8ClampedArray(frame.pixels.length);
+      for (let y = 0; y < frame.height; y++) pixels.set(frame.pixels.subarray(y * frame.width * 4, (y + 1) * frame.width * 4), (frame.height - 1 - y) * frame.width * 4);
+      // ImageData expects straight alpha; WebGL's default buffer is premultiplied.
+      if (frame.premultiplied) for (let index = 0; index < pixels.length; index += 4) {
+        const alpha = pixels[index + 3];
+        if (alpha) for (let channel = 0; channel < 3; channel++) pixels[index + channel] = pixels[index + channel] * 255 / alpha;
+      }
+      raw.getContext('2d').putImageData(new ImageData(pixels, frame.width, frame.height), 0, 0);
+      const composite = document.createElement('canvas'); composite.width = frame.width; composite.height = frame.height;
+      const context = composite.getContext('2d'); context.fillStyle = '#15171b'; context.fillRect(0, 0, frame.width, frame.height); context.drawImage(raw, 0, 0);
+      return composite.toDataURL('image/png').split(',')[1];
+    }));
+    await Promise.all(captures.map((capture, index) => fs.writeFile(path.join(output, `wave-phase-${index}.png`), Buffer.from(capture, 'base64'))));
+  } finally { await page.close(); }
+}
+
 async function checkResearchScene(browser, origin, expectedParagraphs) {
   const context = await browser.createBrowserContext();
   const scene = await context.newPage();
@@ -637,6 +783,7 @@ async function main() {
     }
     await checkThemeBehavior(browser, origin, researchParagraphs);
     await checkResearchScene(browser, origin, researchParagraphs);
+    await checkWavingScene(browser, origin);
     const noScript = await browser.newPage();
     await noScript.setJavaScriptEnabled(false);
     await noScript.setViewport({ width: 390, height: 844 });

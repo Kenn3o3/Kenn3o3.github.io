@@ -2,8 +2,9 @@
 
 These adapted models are a decorative human–robot illustration, not a recording
 of an experiment or a claim that the depicted robot was used in the publications.
-Both poses are baked into compact, texture-free GLB meshes. Original rigs are used
-only during preparation; browser interaction rotates the complete 3D composition.
+The texture-free GLB files retain the human skeleton and the robot’s rigid-link
+joint hierarchy. Each has an authored six-second waving loop. Browser interaction
+rotates the complete 3D composition while the joints animate.
 
 ## Human — Quaternius
 
@@ -17,10 +18,12 @@ only during preparation; browser interaction rotates the complete 3D composition
   [model-licenses/QUATERNIUS-HUMAN.txt](model-licenses/QUATERNIUS-HUMAN.txt).
   This is the selected release's license, not an assumption about other packs.
 - Archive SHA-256: `fdbf1804c90dfc1ea03e992bff7da2dfd1a79318e13270a660180f9308455f40`.
-- Adaptation: pose the 65-bone rig, turn the head toward the robot, raise one
-  forearm, bake transforms and skinning, remove textures, UVs and vertex colors,
-  and merge the body/eyes/brows. Exported with Blender 5.3.1.
-- `human.glb`: 290,676 bytes; 14,318 triangles; one mesh, positions and normals.
+- Adaptation: retain the 65-bone skin, merge the body/eyes/brows, remove textures,
+  UVs and vertex colors, and author a right-hand wave with gentle torso/head motion.
+  Exported with Blender 5.3.1. The hand stays beside the head; loop endpoints match.
+- `human.glb`: 532,120 bytes; 14,318 triangles; one skinned mesh and 65 bones.
+  `HumanWave` is a six-second clip with nine rotation tracks.
+- SHA-256: `dcc51715ee4ed4de14a8ab490b8a8f48467991edb8901717b9bd9e3e916d5683`.
 
 ## Robot — Unitree G1 / MuJoCo Menagerie
 
@@ -29,13 +32,22 @@ only during preparation; browser interaction rotates the complete 3D composition
   and license identify this model as **BSD-3-Clause**, copyright Unitree Robotics.
 - The complete required copyright, terms and disclaimer are retained in
   [model-licenses/UNITREE-G1.txt](model-licenses/UNITREE-G1.txt).
-- Adaptation: apply the supplied standing pose and MJCF body transforms, omit
-  the wordmark, simplify visual meshes, repair degenerate faces/normals and merge
-  into `body` and `joints` material groups. No physics or animation is run on the site.
-- `unitree-g1.glb`: 340,940 bytes; 19,025 triangles; two meshes, no textures.
+- Adaptation: retain the MJCF link hierarchy and joint pivots, omit the wordmark,
+  simplify visual meshes, repair normals and author a left-arm greeting. The hand
+  stays beside the head and the six-second loop endpoints match. This is a visual
+  animation, not a simulated or physically validated robot trajectory.
+- `unitree-g1.glb`: 368,620 bytes; 18,581 triangles; 34 rigid meshes, 65 nodes.
+  `Greeting` has six rotation tracks; there are no textures or external resources.
+- SHA-256: `2bd66d920090c83e164aeca50a4d9eef67a71a32ca6cb67e280febc10bd6d1c1`.
 
 Both meshes use Y-up, face +Z, and have their feet at Y=0. Relative sizes are
 adjusted for the illustration; they are not physical measurements.
+
+Visible geometry consists only of round surface points, sampled by area with a
+shared minimum spacing to reduce clumping. Skin weights are interpolated at the
+human’s sample positions; rigid points inherit the robot links’ transforms. An
+invisible depth pass hides far-side points. Reduced motion freezes the greeting;
+offscreen or hidden pages stop rendering.
 
 The renderer uses Three.js 0.180.0 under the MIT license, retained at
 `/assets/js/three.LICENSE.txt`.
