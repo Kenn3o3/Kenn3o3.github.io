@@ -26,6 +26,7 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
   const clouds = [], mixers = [], skeletons = new Set();
   const pointer = { active: false, strength: 0 };
   const hoverUniforms = { mousePosition: { value: new Vector2() }, mouseRadius: { value: .3 }, pointPush: { value: 0 } };
+  const backdrop = { value: 0 };
   let seed = 8217;
   const random = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 4294967296; };
 
@@ -96,7 +97,7 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
   }
 
   function pointMaterial(mesh, kind) {
-    const uniforms = { ...hoverUniforms, pointColor: { value: new Color() }, opacity: { value: 1 }, pointSize: { value: 1 }, pixelRatio: { value: renderer.getPixelRatio() } };
+    const uniforms = { ...hoverUniforms, backdrop, pointColor: { value: new Color() }, opacity: { value: 1 }, pointSize: { value: 1 }, pixelRatio: { value: renderer.getPixelRatio() } };
     if (mesh.isSkinnedMesh) {
       const skeleton = mesh.skeleton;
       if (!skeleton.boneTexture) skeleton.computeBoneTexture();
@@ -111,6 +112,7 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
         uniform vec2 mousePosition;
         uniform float mouseRadius;
         uniform float pointPush;
+        uniform float backdrop;
         varying float facing;
         varying float edgeFade;
         #ifdef SKINNED_POINTS
@@ -145,14 +147,16 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
           viewPosition.z += influence * mouseRadius * .25;
           vec4 projected = projectionMatrix * viewPosition;
           vec2 screen = projected.xy / projected.w;
-          float spread = smoothstep(.65, 1.0, max(abs(screen.x), abs(screen.y)));
+          float extent = mix(max(abs(screen.x), abs(screen.y)), length(screen * vec2(1.0, .88)), backdrop);
+          float spread = smoothstep(mix(.65, .62, backdrop), 1.0, extent) * mix(1.0, .8, backdrop);
           vec2 grain = fract(sin(vec2(dot(position, vec3(12.9898, 78.233, 37.719)),
                                       dot(position, vec3(39.3468, 11.135, 83.155)))) * 43758.5453) * 2.0 - 1.0;
           viewPosition.xy += (normalize(screen + vec2(.0001)) * .035 + grain * .09) * spread;
           viewPosition.z += spread * .08;
           gl_Position = projectionMatrix * viewPosition;
           vec2 edge = abs(gl_Position.xy / gl_Position.w);
-          edgeFade = 1.0 - smoothstep(.72, .99, max(edge.x, edge.y));
+          float fadeExtent = mix(max(edge.x, edge.y), length(edge * vec2(1.0, .88)), backdrop);
+          edgeFade = 1.0 - smoothstep(mix(.72, .45, backdrop), .99, fadeExtent);
           gl_PointSize = pointSize * pixelRatio;
         }`,
       fragmentShader: `
@@ -266,7 +270,10 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
     renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 4));
     renderer.setSize(width, height, false);
     for (const { material } of clouds) material.uniforms.pixelRatio.value = renderer.getPixelRatio();
-    const halfWidth = Math.max(1.3, 1.3 * width / height), halfHeight = halfWidth * height / width;
+    // A larger, softly dissolved backdrop when the figures sit behind the prose.
+    backdrop.value = interactive.matches ? 0 : 1;
+    const framing = interactive.matches ? 1.3 : 1.12;
+    const halfWidth = Math.max(framing, framing * width / height), halfHeight = halfWidth * height / width;
     camera.left = -halfWidth; camera.right = halfWidth; camera.top = halfHeight; camera.bottom = -halfHeight;
     camera.updateProjectionMatrix(); updateRadius(); updateAccess(); render();
   }
