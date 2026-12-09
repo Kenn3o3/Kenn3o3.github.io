@@ -272,8 +272,8 @@ async function dragScene(page, selector, dx, dy = 0) {
 }
 
 async function touchScene(page, dx, dy) {
-  await page.$eval('.research-orbit', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
-  const box = await page.$eval('.research-orbit', element => {
+  await page.$eval('.research-prose p', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  const box = await page.$eval('.research-prose p', element => {
     const rect = element.getBoundingClientRect();
     return { x: rect.left + 15, y: rect.top + rect.height / 2 };
   });
@@ -286,13 +286,31 @@ async function touchScene(page, dx, dy) {
   await client.detach();
 }
 
+async function checkSceneAffordance(page, interactive) {
+  assert.equal(await page.$('.research-scene-tools, .research-scene-controls, .research-orbit, .research-reset, [data-scene-zoom], [data-scene-expand], .research-scene-dialog'), null, 'The scene must not render a toolbar, reserved tool row or expanded dialog');
+  await page.waitForFunction(interactive => {
+    const host = document.querySelector('.research-figures');
+    return interactive ? host.getAttribute('role') === 'slider' : !host.hasAttribute('role');
+  }, { polling: 50 }, interactive);
+  const host = await page.$eval('.research-figures', element => ({
+    role: element.getAttribute('role'), label: element.getAttribute('aria-label'), valueText: element.getAttribute('aria-valuetext'),
+    min: Number(element.getAttribute('aria-valuemin')), max: Number(element.getAttribute('aria-valuemax')),
+    tabIndex: element.getAttribute('tabindex'), hidden: element.getAttribute('aria-hidden'), pointer: getComputedStyle(element).pointerEvents
+  }));
+  if (interactive) {
+    assert.ok(host.role === 'slider' && host.label && host.valueText && host.min === -180 && host.max === 180 && host.tabIndex === '0' && host.hidden !== 'true', 'The desktop artwork itself must provide labeled keyboard rotation');
+  } else {
+    assert.ok(host.role === null && (host.tabIndex === null || host.tabIndex === '-1') && host.hidden === 'true', 'Mobile, fallback and no-JavaScript artwork must stay decorative and outside the tab order');
+  }
+}
+
 async function checkSceneFallback(page, expectedParagraphs, reason) {
   await page.waitForSelector('.research-atmosphere[data-scene="fallback"]', { timeout: 20000 });
-  assert.equal(await page.$eval('.research-scene-controls', element => getComputedStyle(element).display), 'none', `${reason}: inactive 3D controls must be hidden`);
+  await checkSceneAffordance(page, false);
   await page.waitForSelector('.research-stars[data-ready="true"]');
   assert.ok(await page.$eval('.research-stars', canvas => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some((value, index) => index % 4 === 3 && value > 0)), `${reason}: the 2D fallback must still render`);
   await checkResearchProse(page, expectedParagraphs);
-  await checkNoOverflow(page, 320, reason);
+  await checkNoOverflow(page, page.viewport().width, reason);
 }
 
 async function installScenePixelProbe(page) {
@@ -355,7 +373,8 @@ async function checkWavingScene(browser, origin) {
     await page.$eval('.research-atmosphere', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
     await page.waitForSelector('.research-atmosphere[data-scene="ready"]', { timeout: 30000 });
     await page.waitForSelector('.research-figures canvas[data-ready="true"]');
-    await page.click('.research-reset');
+    await page.focus('.research-figures');
+    await page.keyboard.press('Home');
     const camera = await sceneAngles(page);
     // Only this isolated page uses a virtual RAF clock. This removes timing and
     // background-throttling noise without adding a production animation API.
@@ -501,29 +520,30 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
   const afterLoading = await positions();
   assert.ok(beforeLoading.every((position, index) => Math.abs(position.top - afterLoading[index].top) <= 1 && Math.abs(position.height - afterLoading[index].height) <= 1), 'Loading the 3D models must not move research prose or contacts');
   report.scene.layoutStable = true;
-  assert.equal(await scene.$eval('.research-figures', element => element.getAttribute('aria-hidden')), 'true', 'Mesh rendering should stay decorative');
-  const slider = await scene.$eval('.research-orbit', element => ({ role: element.getAttribute('role'), label: element.getAttribute('aria-label'), min: Number(element.getAttribute('aria-valuemin')), max: Number(element.getAttribute('aria-valuemax')), tabIndex: element.tabIndex }));
-  assert.ok(slider.role === 'slider' && slider.label && slider.min === -180 && slider.max === 180 && slider.tabIndex >= 0, 'Rotation needs a labeled keyboard-accessible control');
-  await scene.click('.research-reset');
+  await checkSceneAffordance(scene, false);
   const initial = await sceneAngles(scene);
 
   for (const width of [1440, 390, 320]) {
     await scene.setViewport({ width, height: width === 1440 ? 1000 : 844, deviceScaleFactor: 1, hasTouch: true });
-    await scene.$eval('.research-orbit', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
-    await scene.click('.research-reset');
-    const beforeDrag = await sceneDraws(scene);
-    await dragScene(scene, width === 1440 ? '.research-figures' : '.research-orbit', 45, width === 1440 ? 10 : 0);
-    assert.notEqual((await sceneAngles(scene)).yaw, initial.yaw, 'Dragging the artwork/control must rotate the real 3D scene');
-    await scene.waitForFunction(before => window.__sceneDraws > before, { polling: 50 }, beforeDrag);
-    await scene.focus('.research-orbit');
-    const beforeKeys = await sceneAngles(scene);
-    await scene.keyboard.press('ArrowRight');
-    await scene.keyboard.press('ArrowUp');
-    const afterKeys = await sceneAngles(scene);
-    assert.ok(afterKeys.yaw !== beforeKeys.yaw && afterKeys.pitch !== beforeKeys.pitch, 'Arrow keys must rotate and tilt the view');
-    assert.equal(await scene.$eval('.research-orbit', element => Number(element.getAttribute('aria-valuenow'))), afterKeys.yaw, 'The slider must announce the current rotation');
-    await scene.keyboard.press('Home');
-    assert.deepEqual(await sceneAngles(scene), initial, 'Home must reset the 3D view');
+    await scene.$eval('.research-atmosphere', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await checkSceneAffordance(scene, width === 1440);
+    if (width === 1440) {
+      await scene.focus('.research-figures');
+      await scene.keyboard.press('Home');
+      const beforeDrag = await sceneDraws(scene);
+      await dragScene(scene, '.research-figures', 45, 10);
+      assert.notEqual((await sceneAngles(scene)).yaw, initial.yaw, 'Dragging the artwork must rotate the real 3D scene');
+      await scene.waitForFunction(before => window.__sceneDraws > before, { polling: 50 }, beforeDrag);
+      await scene.focus('.research-figures');
+      const beforeKeys = await sceneAngles(scene);
+      await scene.keyboard.press('ArrowRight');
+      await scene.keyboard.press('ArrowUp');
+      const afterKeys = await sceneAngles(scene);
+      assert.ok(afterKeys.yaw !== beforeKeys.yaw && afterKeys.pitch !== beforeKeys.pitch, 'Arrow keys must rotate and tilt the view');
+      assert.equal(await scene.$eval('.research-figures', element => Number(element.getAttribute('aria-valuenow'))), afterKeys.yaw, 'The artwork slider must announce its current rotation');
+      await scene.keyboard.press('Home');
+      assert.deepEqual(await sceneAngles(scene), initial, 'Home must reset the 3D view');
+    }
 
     // Select real paragraph text with the mouse; the artwork must not take it.
     await scene.$eval('.research-prose p', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
@@ -546,27 +566,25 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
       await scene.keyboard.press('Escape');
       const cancelled = await sceneAngles(scene);
       await scene.mouse.move(box.x + 60, box.y, { steps: 4 }); await scene.mouse.up();
-      assert.deepEqual(await sceneAngles(scene), cancelled, 'Escape must cancel a model drag even when the slider was not focused');
+      assert.deepEqual(await sceneAngles(scene), cancelled, 'Escape must cancel an active artwork drag');
     } else {
       assert.equal(await scene.$eval('.research-figures', element => getComputedStyle(element).pointerEvents), 'none', 'Mobile background models must not intercept prose touches');
-      await scene.click('.research-reset');
-      await touchScene(scene, 55, 0);
-      assert.notEqual((await sceneAngles(scene)).yaw, initial.yaw, 'Horizontal touch dragging on the controller should rotate');
-      await scene.$eval('.research-orbit', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await scene.$eval('.research-prose p', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
       const scrollBefore = await scene.evaluate(() => scrollY);
       await touchScene(scene, 0, -130);
       await scene.waitForFunction(before => scrollY > before + 20, { polling: 50, timeout: 5000 }, scrollBefore);
+      assert.deepEqual(await sceneAngles(scene), initial, 'Mobile prose scrolling must not rotate the decorative artwork');
     }
     await checkResearchProse(scene, expectedParagraphs);
     await checkNoOverflow(scene, width, 'Interactive 3D scene');
-    await scene.click('.research-reset');
+    if (width === 1440) { await scene.focus('.research-figures'); await scene.keyboard.press('Home'); }
     for (const theme of ['light', 'dark']) {
       await scene.click(`[data-theme-choice="${theme}"]`);
       await checkTheme(scene, theme, theme);
       await scene.$eval('.research-atmosphere', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
       await scene.$('.research-atmosphere').then(element => element.screenshot({ path: path.join(output, `scene-${width}-${theme}.png`) }));
     }
-    report.scene.interactions.push({ width, drag: true, keyboard: true, textSelection: true, touchScroll: width < 1440 });
+    report.scene.interactions.push({ width, drag: width === 1440, keyboard: width === 1440, textSelection: true, touchScroll: width < 1440 });
   }
   await settleScene(scene);
   const still = await sceneDraws(scene); await settleScene(scene);
@@ -588,8 +606,8 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
   assert.equal(report.scene.resources.filter(resource => new URL(resource.url).pathname.endsWith('.glb')).length, 2, 'The scene should load exactly two model files');
   assert.equal(new Set(requests).size, requests.length, 'Scrolling and resizing must not download scene resources again');
   assert.ok(report.scene.resources.every(resource => resource.url.startsWith(origin + '/') && resource.status === 200 && resource.bytes > 0), 'The module and models must be self-hosted, successful resources');
-  await scene.click('[data-scene-expand]');
-  await scene.waitForSelector('.research-scene-dialog[open]');
+  await scene.setViewport({ width: 1440, height: 1000 });
+  await checkSceneAffordance(scene, true);
   const canLoseContext = await scene.$eval('.research-figures canvas', canvas => {
     const extension = canvas.getContext('webgl2').getExtension('WEBGL_lose_context');
     if (!extension) return false;
@@ -597,7 +615,6 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
   });
   assert.ok(canLoseContext, 'Browser QA needs WebGL context-loss support');
   await checkSceneFallback(scene, expectedParagraphs, 'WebGL context loss');
-  assert.equal(await scene.$eval('.research-scene-dialog', dialog => dialog.open), false, 'Context loss should close the expanded view');
   report.scene.fallbacks.push('context-loss');
   await context.close();
 
@@ -647,7 +664,7 @@ async function checkWebGLResolution(page, state) {
   report.sceneView.resolutions.push({ state, ...resolution });
 }
 
-async function checkSceneViewControls(browser, origin, expectedParagraphs) {
+async function checkSceneDirectInteraction(browser, origin, expectedParagraphs) {
   report.sceneView = { resolutions: [], repulsion: [] };
   const context = await browser.createBrowserContext();
   for (const { width, dpr } of [{ width: 1440, dpr: 1 }, { width: 390, dpr: 2.5 }, { width: 320, dpr: 3 }]) {
@@ -661,19 +678,20 @@ async function checkSceneViewControls(browser, origin, expectedParagraphs) {
     await page.waitForSelector('.research-atmosphere[data-scene="ready"]', { timeout: 30000 });
     await page.waitForSelector('.research-figures canvas[data-ready="true"]');
     await checkWebGLResolution(page, 'inline');
-    await page.click('.research-reset');
+    await checkSceneAffordance(page, width === 1440);
     const initial = await sceneView(page);
-    assert.equal(initial.zoom, 1, 'Reset should start at 100 percent zoom');
-    await page.click('[data-scene-zoom="in"]');
-    assert.ok((await sceneView(page)).zoom > 1, 'Zoom in must enlarge the model view');
-    await page.click('[data-scene-zoom="out"]');
-    assert.ok(Math.abs((await sceneView(page)).zoom - 1) <= .001, 'Zoom out should reverse one zoom-in step');
+    assert.equal(initial.zoom, 1, 'The scene should start at 100 percent zoom');
     if (width === 1440) {
-      for (const [choice, limit] of [['in', 2.8], ['out', .75]]) {
-        await page.$eval(`[data-scene-zoom="${choice}"]`, button => { for (let i = 0; i < 24; i++) button.click(); });
-        assert.equal((await sceneView(page)).zoom, limit, 'Zoom buttons must stop at their bounds');
+      await page.focus('.research-figures');
+      await page.keyboard.press('+');
+      assert.ok((await sceneView(page)).zoom > 1, 'Keyboard + must enlarge the model view');
+      await page.keyboard.press('-');
+      assert.ok(Math.abs((await sceneView(page)).zoom - 1) <= .001, 'Keyboard - should reverse one zoom-in step');
+      for (const [key, limit] of [['+', 2.8], ['-', .75]]) {
+        for (let i = 0; i < 24; i++) await page.keyboard.press(key);
+        assert.equal((await sceneView(page)).zoom, limit, 'Keyboard zoom must stop at its bounds');
       }
-      await page.click('.research-reset');
+      await page.keyboard.press('Home');
       await page.$eval('.research-figures', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
       const box = await page.$eval('.research-figures', element => { const r = element.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
       await page.mouse.move(box.x, box.y);
@@ -692,7 +710,7 @@ async function checkSceneViewControls(browser, origin, expectedParagraphs) {
       await page.mouse.move(prose.x, prose.y); await page.mouse.wheel({ deltaY: 160 });
       await page.waitForFunction(before => scrollY > before + 20, { polling: 50 }, scrollBefore);
       assert.deepEqual(await sceneView(page), wheelView, 'Page scrolling outside the artwork must not zoom it');
-      await page.focus('.research-orbit'); await page.keyboard.press('+');
+      await page.focus('.research-figures'); await page.keyboard.press('+');
       assert.ok((await sceneView(page)).zoom > wheelView.zoom, 'Keyboard + must zoom the view');
       await page.keyboard.press('ArrowRight'); await page.keyboard.press('Home');
       assert.deepEqual(await sceneView(page), initial, 'Home must reset rotation, tilt and zoom together');
@@ -729,33 +747,17 @@ async function checkSceneViewControls(browser, origin, expectedParagraphs) {
       report.sceneView.wheelScoped = true;
       report.sceneView.keyboardReset = true;
     } else {
-      await page.click('.research-reset');
-      await page.$eval('.research-orbit', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      assert.equal(await page.$eval('.research-figures', element => getComputedStyle(element).pointerEvents), 'none', 'Mobile artwork must not intercept prose gestures');
+      await page.$eval('.research-prose p', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
       const before = await page.evaluate(() => scrollY);
       await touchScene(page, 0, -130);
       await page.waitForFunction(before => scrollY > before + 20, { polling: 50 }, before);
+      assert.deepEqual(await sceneView(page), initial, 'Native mobile scrolling must leave the decorative scene view unchanged');
     }
     await checkResearchProse(page, expectedParagraphs);
-    await checkNoOverflow(page, width, 'Zoom controls');
-    await page.evaluate(() => { window.__inlineSceneCanvas = document.querySelector('.research-figures canvas'); });
-    await page.click('[data-scene-expand]');
-    await page.waitForSelector('.research-scene-dialog[open]');
-    assert.ok(await page.evaluate(() => document.querySelector('.research-dialog-stage .research-figures canvas') === window.__inlineSceneCanvas), 'Expanded view must reuse the same scene and models');
-    await checkWebGLResolution(page, 'expanded');
-    await page.click('[data-scene-zoom="in"]');
-    assert.ok((await sceneView(page)).zoom > 1, 'Expanded view should keep zoom controls active');
-    await page.$('.research-scene-dialog').then(element => element.screenshot({ path: path.join(output, `scene-expanded-${width}-dpr${dpr}.png`) }));
-    if (width === 1440) {
-      await page.click('[data-scene-close]');
-      await page.click('[data-scene-expand]');
-    }
-    await page.keyboard.press('Escape');
-    assert.equal(await page.$eval('.research-scene-dialog', dialog => dialog.open), false, 'Escape must close the expanded view');
-    assert.ok(await page.evaluate(() => document.activeElement === document.querySelector('[data-scene-expand]')), 'Closing should restore focus to Expand');
-    assert.ok(await page.evaluate(() => document.querySelector('.research-atmosphere .research-figures canvas') === window.__inlineSceneCanvas), 'Closing should return the canvas to the research background');
-    assert.deepEqual(await sceneView(page), initial, 'Closing the expanded view must reset the complete view');
-    await checkWebGLResolution(page, 'returned-inline');
-    await checkNoOverflow(page, width, 'Closed expanded view');
+    await checkNoOverflow(page, width, 'Direct scene interaction');
+    await page.$eval('.research-atmosphere', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await page.$('.research-atmosphere').then(element => element.screenshot({ path: path.join(output, `scene-direct-${width}-dpr${dpr}.png`) }));
     await page.close();
   }
   await context.close();
@@ -929,7 +931,7 @@ async function main() {
     await checkThemeBehavior(browser, origin, researchParagraphs);
     await checkResearchScene(browser, origin, researchParagraphs);
     await checkWavingScene(browser, origin);
-    await checkSceneViewControls(browser, origin, researchParagraphs);
+    await checkSceneDirectInteraction(browser, origin, researchParagraphs);
     const noScript = await browser.newPage();
     await noScript.setJavaScriptEnabled(false);
     await noScript.setViewport({ width: 390, height: 844 });
@@ -937,7 +939,7 @@ async function main() {
     await checkResearchProse(noScript, researchParagraphs);
     assert.equal(await noScript.$eval('canvas.research-stars', el => el.getAttribute('aria-hidden')), 'true', 'Non-JavaScript reading should not depend on decorative canvas content');
     assert.equal(await noScript.$eval('.theme-picker', el => getComputedStyle(el).display), 'none', 'JavaScript-disabled reading should not display inactive theme controls');
-    assert.equal(await noScript.$eval('.research-scene-controls', el => getComputedStyle(el).display), 'none', 'JavaScript-disabled reading should not display inactive 3D controls');
+    await checkSceneAffordance(noScript, false);
     await checkNoOverflow(noScript, 390, 'JavaScript-disabled research content');
     report.noJavaScript = { researchProseVisible: true, canvasDecorative: true };
     await setAppearance(noScript, 'light');
