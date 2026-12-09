@@ -4,6 +4,27 @@
   const wrapper = canvas?.closest('.research-atmosphere');
   const context = canvas?.getContext('2d');
   if (!wrapper || !context) return;
+  const sourceURL = new URL(document.currentScript.src);
+  const sceneURL = new URL('research-3d.min.js', sourceURL);
+  sceneURL.search = sourceURL.search;
+  let scene3d = null;
+
+  async function loadScene() {
+    if (wrapper.dataset.scene) return;
+    wrapper.dataset.scene = 'loading';
+    try {
+      const { mountResearchScene } = await import(sceneURL.href);
+      scene3d = await mountResearchScene(wrapper, {
+        requestRender: () => draw(reduced.matches ? 0 : clock),
+        isReduced: () => reduced.matches
+      });
+      wrapper.dataset.scene = 'ready';
+      draw(reduced.matches ? 0 : clock);
+    } catch {
+      wrapper.dataset.scene = 'fallback';
+      draw(reduced.matches ? 0 : clock);
+    }
+  }
 
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
@@ -181,6 +202,7 @@
   function readPalette() {
     const styles = getComputedStyle(wrapper);
     palette = ['star', 'human', 'robot'].map(name => styles.getPropertyValue(`--kw-${name}`).trim());
+    scene3d?.setTheme();
     draw(reduced.matches ? 0 : clock);
   }
 
@@ -239,6 +261,11 @@
       }
     });
 
+    if (wrapper.dataset.scene === 'ready' && scene3d) {
+      scene3d.render(time, reduced.matches);
+      context.globalAlpha = 1; canvas.dataset.ready = 'true';
+      return;
+    }
     const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
     let activeFigure = -1;
     for (let index = 0; index < points.length; index++) {
@@ -281,7 +308,7 @@
   function update() {
     cancelAnimationFrame(frame); frame = 0; previousTime = 0;
     if (reduced.matches) { wrapper.dataset.motion = 'reduced'; draw(0); return; }
-    if (!visible || document.hidden) { wrapper.dataset.motion = 'paused'; return; }
+    if (!visible || document.hidden) { scene3d?.cancelDrag(); wrapper.dataset.motion = 'paused'; return; }
     wrapper.dataset.motion = 'running'; frame = requestAnimationFrame(tick);
   }
   function resize() {
@@ -292,6 +319,7 @@
     canvas.width = Math.max(1, Math.round(width * ratio));
     canvas.height = Math.max(1, Math.round(height * ratio));
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    scene3d?.resize();
     draw(reduced.matches ? 0 : clock);
   }
   function setFocus(value) {
@@ -330,4 +358,10 @@
   if ('IntersectionObserver' in window) new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; update(); }).observe(wrapper);
   else visible = true;
   readPalette(); resize(); update();
+  if ('IntersectionObserver' in window) {
+    const loader = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) { loader.disconnect(); loadScene(); }
+    }, { rootMargin: '160px' });
+    loader.observe(wrapper);
+  } else loadScene();
 })();
