@@ -36,18 +36,27 @@ rotates the complete 3D composition while the joints animate.
   simplify visual meshes, repair normals and author a left-arm greeting. The hand
   stays beside the head and the six-second loop endpoints match. This is a visual
   animation, not a simulated or physically validated robot trajectory.
-- `unitree-g1.glb`: 368,620 bytes; 18,581 triangles; 34 rigid meshes, 65 nodes.
+- `unitree-g1.glb`: 376,064 bytes; 18,581 triangles; 34 rigid meshes, 65 nodes.
   `Greeting` has six rotation tracks; there are no textures or external resources.
-- SHA-256: `2bd66d920090c83e164aeca50a4d9eef67a71a32ca6cb67e280febc10bd6d1c1`.
+- `mesh.extras.exteriorTriangles[primitive]` stores a base64, LSB-first eligibility
+  bitmask for surface-point sampling (1 = keep). Per-link visibility rays exclude
+  buried CAD faces while preserving surfaces exposed by joint movement. 16,261 of
+  18,581 triangles remain eligible. The original geometry/rig/animation binary is
+  unchanged; a 50,000-sample audit retained all observed visible probes.
+- SHA-256: `f220c4e92415e11f40e7deabc67e834215cdc5c53dcb2a26006d53d8248fd7ab`.
 
 Both meshes use Y-up, face +Z, and have their feet at Y=0. Relative sizes are
 adjusted for the illustration; they are not physical measurements.
 
 Visible geometry consists only of round surface points, sampled by area with a
-shared minimum spacing to reduce clumping. Skin weights are interpolated at the
+shared minimum spacing to reduce clumping. Both figures use 2,900 samples per
+normalized unit of eligible surface area, so G1’s larger surface receives more
+points rather than becoming sparser than the human. Skin weights are interpolated at the
 human’s sample positions; rigid points inherit the robot links’ transforms. An
 invisible depth pass hides far-side points. Reduced motion freezes the greeting;
-offscreen or hidden pages stop rendering.
+offscreen or hidden pages stop rendering. The canvas uses native display density
+up to 4× with crisp one-CSS-pixel dots. Hover displacement operates after skinning
+in view space and relaxes when the cursor leaves; it does not alter the joint clips.
 
 The renderer uses Three.js 0.180.0 under the MIT license, retained at
 `/assets/js/three.LICENSE.txt`.

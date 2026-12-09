@@ -1,6 +1,6 @@
 /* Animated surface points. The parent owns visibility and the single animation clock. */
 import {
-  WebGLRenderer, Scene, Group, OrthographicCamera, Box3, Vector3,
+  WebGLRenderer, Scene, Group, OrthographicCamera, Box3, Vector2, Vector3,
   MeshBasicMaterial, ShaderMaterial, Points, BufferGeometry, Color, AnimationMixer,
   Float32BufferAttribute, SRGBColorSpace
 } from 'three';
@@ -11,6 +11,10 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
   const controls = wrapper.querySelector('.research-scene-controls');
   const orbit = wrapper.querySelector('.research-orbit');
   const reset = wrapper.querySelector('.research-reset');
+  const zoomButtons = [...controls.querySelectorAll('[data-scene-zoom]')];
+  const expand = controls.querySelector('[data-scene-expand]');
+  const toolsHome = controls.parentElement;
+  const dialog = wrapper.parentElement.querySelector('.research-scene-dialog');
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'low-power' });
   if (!context) throw new Error('WebGL2 unavailable');
@@ -26,17 +30,22 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
   camera.position.set(0, .05, 5);
   camera.lookAt(0, .05, 0);
   const clouds = [], mixers = [], skeletons = new Set();
+  const pointer = { active: false, strength: 0 };
+  const hoverUniforms = { mousePosition: { value: new Vector2() }, mouseRadius: { value: .3 }, pointPush: { value: 0 } };
   let seed = 8217;
   const random = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 4294967296; };
 
   // Area sampling with a shared minimum distance avoids clusters, even on small links.
-  function surfacePoints(meshes, target = 6800) {
+  function surfacePoints(meshes, eligibility) {
     const a = new Vector3(), b = new Vector3(), c = new Vector3();
     const faces = [], groups = meshes.map(mesh => ({ mesh, positions: [], normals: [], indices: [], weights: [] }));
     let area = 0;
     for (const group of groups) {
       const { mesh } = group, { position } = mesh.geometry.attributes, index = mesh.geometry.index;
+      const eligible = eligibility.get(mesh);
       for (let i = 0; i < (index?.count || position.count); i += 3) {
+        const triangle = i / 3;
+        if (eligible && !(eligible[triangle >> 3] & (1 << (triangle & 7)))) continue;
         const ids = [0, 1, 2].map(j => index ? index.getX(i + j) : i + j);
         a.fromBufferAttribute(position, ids[0]).applyMatrix4(mesh.matrixWorld);
         b.fromBufferAttribute(position, ids[1]).applyMatrix4(mesh.matrixWorld);
@@ -45,6 +54,8 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
         if (faceArea > 1e-12) { area += faceArea; faces.push({ group, ids, end: area }); }
       }
     }
+    // Both figures get the same number of points per unit of exposed surface.
+    const target = Math.round(area * 2900);
     const spacing = Math.sqrt(area / target) * .67, spacing2 = spacing * spacing;
     const grid = new Map(), point = new Vector3(), normal = new Vector3(), world = new Vector3();
     let count = 0;
@@ -91,7 +102,7 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
   }
 
   function pointMaterial(mesh, kind) {
-    const uniforms = { pointColor: { value: new Color() }, opacity: { value: 1 }, pointSize: { value: 1.2 }, pixelRatio: { value: renderer.getPixelRatio() } };
+    const uniforms = { ...hoverUniforms, pointColor: { value: new Color() }, opacity: { value: 1 }, pointSize: { value: 1 }, pixelRatio: { value: renderer.getPixelRatio() } };
     if (mesh.isSkinnedMesh) {
       const skeleton = mesh.skeleton;
       if (!skeleton.boneTexture) skeleton.computeBoneTexture();
@@ -103,6 +114,9 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
       vertexShader: `
         uniform float pointSize;
         uniform float pixelRatio;
+        uniform vec2 mousePosition;
+        uniform float mouseRadius;
+        uniform float pointPush;
         varying float facing;
         #ifdef SKINNED_POINTS
           attribute vec4 skinIndex;
@@ -128,7 +142,13 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
             n = mat3(transform) * n;
           #endif
           facing = normalize(normalMatrix * n).z;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(p + normalize(n) * .0015, 1.0);
+          vec4 viewPosition = modelViewMatrix * vec4(p + normalize(n) * .0015, 1.0);
+          vec2 away = viewPosition.xy - mousePosition;
+          float distance = length(away);
+          float influence = pow(1.0 - smoothstep(0.0, mouseRadius, distance), 2.0) * pointPush;
+          viewPosition.xy += away / max(distance, .0001) * influence * mouseRadius * 1.4;
+          viewPosition.z += influence * mouseRadius;
+          gl_Position = projectionMatrix * viewPosition;
           gl_PointSize = pointSize * pixelRatio;
         }`,
       fragmentShader: `
@@ -138,7 +158,7 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
         void main() {
           float radius = length(gl_PointCoord - vec2(.5));
           if (radius > .5 || facing < -.08) discard;
-          float edge = 1.0 - smoothstep(.32, .5, radius);
+          float edge = 1.0 - smoothstep(.40, .5, radius);
           float shade = .68 + .32 * sqrt(max(facing, 0.0));
           gl_FragColor = vec4(pointColor, opacity * edge * shade);
           #include <colorspace_fragment>
@@ -156,9 +176,15 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
     normalized.add(centered); normalized.scale.setScalar(height / (bounds.max.y - bounds.min.y));
     normalized.position.set(x, -.98, 0); normalized.rotation.y = turn;
     figures.add(normalized); figures.updateMatrixWorld(true);
-    const meshes = [];
-    root.traverse(object => { if (object.isMesh) meshes.push(object); });
-    for (const group of surfacePoints(meshes)) {
+    const meshes = [], eligibility = new Map();
+    root.traverse(object => {
+      if (!object.isMesh) return;
+      meshes.push(object);
+      const association = gltf.parser.associations.get(object);
+      const encoded = gltf.parser.json.meshes[association?.meshes]?.extras?.exteriorTriangles?.[association?.primitives || 0];
+      if (encoded) eligibility.set(object, Uint8Array.from(atob(encoded), character => character.charCodeAt(0)));
+    });
+    for (const group of surfacePoints(meshes, eligibility)) {
       const { mesh, positions, normals, indices, weights } = group;
       const old = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       old.forEach(material => material.dispose());
@@ -198,6 +224,7 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
 
   const initial = { yaw: -.3, pitch: -.04 };
   let { yaw, pitch } = initial;
+  let zoom = 1;
   let drag = null, lost = false;
   let lastTime = 0, lastReduced = isReduced();
   const degrees = radians => Math.round(radians * 180 / Math.PI);
@@ -206,12 +233,19 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
 
   function announce() {
     host.dataset.yaw = String(degrees(yaw)); host.dataset.pitch = String(degrees(pitch));
+    host.dataset.zoom = zoom.toFixed(3);
     orbit.setAttribute('aria-valuenow', String(degrees(yaw)));
-    orbit.setAttribute('aria-valuetext', `${degrees(yaw)} degrees rotation, ${degrees(pitch)} degrees tilt`);
+    orbit.setAttribute('aria-valuetext', `${degrees(yaw)} degrees rotation, ${degrees(pitch)} degrees tilt, ${Math.round(zoom * 100)} percent zoom`);
+    for (const button of zoomButtons) button.disabled = button.dataset.sceneZoom === 'in' ? zoom >= 2.8 : zoom <= .75;
   }
   function render(time = lastTime, reduced = lastReduced) {
     if (lost) return;
+    const delta = Math.min(Math.max((time - lastTime) / 1000, 0), .08);
     lastTime = time; lastReduced = reduced;
+    const target = pointer.active && !drag ? 1 : 0;
+    pointer.strength = reduced ? target : pointer.strength + (target - pointer.strength) * (1 - Math.exp(-delta * 16));
+    if (!target && pointer.strength < .002) pointer.strength = 0;
+    hoverUniforms.pointPush.value = pointer.strength;
     figures.rotation.set(pitch, yaw, 0);
     for (const mixer of mixers) mixer.setTime(reduced ? 0 : time / 1000);
     scene.updateMatrixWorld(true);
@@ -222,12 +256,25 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
   function resize() {
     const { width, height } = host.getBoundingClientRect();
     if (!width || !height) return;
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+    // Match dense displays and browser zoom; a 2× cap visibly upscales at 2.5×/3×.
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 4));
     renderer.setSize(width, height, false);
     for (const { material } of clouds) material.uniforms.pixelRatio.value = renderer.getPixelRatio();
-    const halfWidth = 1.2, halfHeight = halfWidth * height / width;
+    const halfWidth = Math.max(1.2, 1.28 * width / height), halfHeight = halfWidth * height / width;
     camera.left = -halfWidth; camera.right = halfWidth; camera.top = halfHeight; camera.bottom = -halfHeight;
-    camera.updateProjectionMatrix(); render();
+    camera.updateProjectionMatrix(); updateRadius(); render();
+  }
+  function updateRadius() {
+    const width = host.getBoundingClientRect().width;
+    hoverUniforms.mouseRadius.value = clamp(width * .12, 26, 44) * (camera.right - camera.left) / (width * zoom);
+  }
+  function setZoom(value) {
+    zoom = clamp(value, .75, 2.8); camera.zoom = zoom;
+    camera.updateProjectionMatrix(); updateRadius(); clearPointer(true); announce(); requestRender();
+  }
+  function clearPointer(immediate = false) {
+    pointer.active = false;
+    if (immediate) pointer.strength = hoverUniforms.pointPush.value = 0;
   }
   function setTheme() {
     const style = getComputedStyle(wrapper);
@@ -243,9 +290,10 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
     drag = null; wrapper.classList.remove('is-orbiting');
     if (previous?.element.hasPointerCapture(previous.id)) previous.element.releasePointerCapture(previous.id);
   }
-  function resetView() { cancelDrag(); ({ yaw, pitch } = initial); announce(); requestRender(); }
+  function resetView() { cancelDrag(); ({ yaw, pitch } = initial); setZoom(1); }
   function pointerDown(event) {
     if (event.button !== 0 || !event.isPrimary || lost) return;
+    clearPointer(true);
     drag = { element: event.currentTarget, id: event.pointerId, x: event.clientX, y: event.clientY, yaw, pitch, touch: event.pointerType === 'touch', active: event.pointerType !== 'touch' };
     if (drag.active) { drag.element.setPointerCapture(drag.id); wrapper.classList.add('is-orbiting'); }
   }
@@ -268,24 +316,64 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
     element.addEventListener('pointercancel', cancelDrag);
     element.addEventListener('lostpointercapture', cancelDrag);
   }
+  host.addEventListener('pointermove', event => {
+    if (drag || event.buttons || event.pointerType === 'touch' || lost) return;
+    const box = host.getBoundingClientRect();
+    hoverUniforms.mousePosition.value.set(
+      (camera.left + (event.clientX - box.left) / box.width * (camera.right - camera.left)) / zoom,
+      (camera.top - (event.clientY - box.top) / box.height * (camera.top - camera.bottom)) / zoom
+    );
+    pointer.active = true; requestRender();
+  });
+  host.addEventListener('pointerleave', () => { clearPointer(); requestRender(); });
+  host.addEventListener('wheel', event => {
+    if (event.ctrlKey || lost) return;
+    event.preventDefault();
+    const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? host.clientHeight : 1);
+    setZoom(zoom * Math.exp(-clamp(delta, -180, 180) * .0025));
+  }, { passive: false });
+  for (const button of zoomButtons) button.addEventListener('click', () => setZoom(zoom * (button.dataset.sceneZoom === 'in' ? 1.2 : 1 / 1.2)));
   orbit.addEventListener('keydown', event => {
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'Escape'].includes(event.key)) return;
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'Escape', '+', '=', '-', '_'].includes(event.key)) return;
     event.preventDefault();
     if (event.key === 'Home') { resetView(); return; }
-    if (event.key === 'Escape') { cancelDrag(); return; }
+    if (event.key === 'Escape') { if (dialog.open) closeDialog(); else cancelDrag(); return; }
+    if (['+', '=', '-', '_'].includes(event.key)) { setZoom(zoom * (['+', '='].includes(event.key) ? 1.2 : 1 / 1.2)); return; }
     yaw = wrap(yaw + (event.key === 'ArrowLeft' ? -.12 : event.key === 'ArrowRight' ? .12 : 0));
     pitch = clamp(pitch + (event.key === 'ArrowUp' ? -.07 : event.key === 'ArrowDown' ? .07 : 0), -.4, .4);
     announce(); requestRender();
   });
   orbit.addEventListener('blur', cancelDrag);
   document.addEventListener('keydown', event => {
-    if (drag && event.key === 'Escape') { event.preventDefault(); cancelDrag(); requestRender(); }
+    if (drag && event.key === 'Escape') { event.preventDefault(); if (dialog.open) closeDialog(); else cancelDrag(); requestRender(); }
   });
   reset.addEventListener('click', resetView);
+  function closeDialog() {
+    if (!dialog.open) return;
+    dialog.close();
+    wrapper.insertBefore(host, wrapper.querySelector('.research-prose')); toolsHome.append(controls);
+    expand.hidden = false; document.body.classList.remove('research-scene-open');
+    delete wrapper.dataset.expanded;
+    wrapper.dispatchEvent(new Event('sceneviewchange'));
+    resize(); resetView(); expand.focus({ preventScroll: true });
+  }
+  expand.addEventListener('click', () => {
+    clearPointer(true); cancelDrag();
+    dialog.querySelector('.research-dialog-stage').append(host);
+    dialog.querySelector('.research-dialog-tools').append(controls);
+    expand.hidden = true; wrapper.dataset.expanded = 'true';
+    document.body.classList.add('research-scene-open'); dialog.showModal();
+    wrapper.dispatchEvent(new Event('sceneviewchange'));
+    resize(); requestRender(); dialog.querySelector('[data-scene-close]').focus();
+  });
+  dialog.querySelector('[data-scene-close]').addEventListener('click', closeDialog);
+  dialog.addEventListener('cancel', event => { event.preventDefault(); closeDialog(); });
   canvas.addEventListener('webglcontextlost', event => {
-    event.preventDefault(); lost = true; cancelDrag(); controls.hidden = true;
+    event.preventDefault(); lost = true; cancelDrag(); clearPointer(true); closeDialog(); controls.hidden = true;
     wrapper.dataset.scene = 'fallback'; requestRender();
   });
+  if ('ResizeObserver' in window) new ResizeObserver(resize).observe(host);
+  window.addEventListener('resize', resize, { passive: true });
   canvas.addEventListener('webglcontextrestored', () => {
     lost = false; resize(); setTheme(); controls.hidden = false;
     wrapper.dataset.scene = 'ready'; requestRender();

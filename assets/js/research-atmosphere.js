@@ -294,21 +294,22 @@
     canvas.dataset.ready = 'true';
   }
 
+  const sceneVisible = () => visible || wrapper.dataset.expanded === 'true';
   function tick(now) {
     frame = 0;
-    if (reduced.matches || !visible || document.hidden) { update(); return; }
+    if (reduced.matches || !sceneVisible() || document.hidden) { update(); return; }
     if (now - lastFrame >= 1000 / 30) {
       if (previousTime) clock += Math.min(now - previousTime, 80);
       previousTime = now;
       lastFrame = now - ((now - lastFrame) % (1000 / 30));
       draw(clock);
     }
-    if (visible && !document.hidden && !reduced.matches) frame = requestAnimationFrame(tick);
+    if (sceneVisible() && !document.hidden && !reduced.matches) frame = requestAnimationFrame(tick);
   }
   function update() {
     cancelAnimationFrame(frame); frame = 0; previousTime = 0;
     if (reduced.matches) { wrapper.dataset.motion = 'reduced'; draw(0); return; }
-    if (!visible || document.hidden) { scene3d?.cancelDrag(); wrapper.dataset.motion = 'paused'; return; }
+    if (!sceneVisible() || document.hidden) { scene3d?.cancelDrag(); wrapper.dataset.motion = 'paused'; return; }
     wrapper.dataset.motion = 'running'; frame = requestAnimationFrame(tick);
   }
   function resize() {
@@ -347,6 +348,7 @@
   reduced.addEventListener('change', () => { pointer = null; update(); });
   wideLayout.addEventListener('change', resize);
   window.addEventListener('themechange', readPalette);
+  wrapper.addEventListener('sceneviewchange', update);
   document.addEventListener('visibilitychange', update);
   window.addEventListener('pagehide', () => { visible = false; update(); });
   window.addEventListener('pageshow', () => {

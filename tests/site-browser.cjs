@@ -252,6 +252,10 @@ async function sceneAngles(page) {
   return page.$eval('.research-figures', host => ({ yaw: Number(host.dataset.yaw), pitch: Number(host.dataset.pitch) }));
 }
 
+async function sceneView(page) {
+  return page.$eval('.research-figures', host => ({ yaw: Number(host.dataset.yaw), pitch: Number(host.dataset.pitch), zoom: Number(host.dataset.zoom) }));
+}
+
 async function sceneDraws(page) { return page.evaluate(() => window.__sceneDraws); }
 async function settleScene(page) { await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 250))); }
 
@@ -291,29 +295,7 @@ async function checkSceneFallback(page, expectedParagraphs, reason) {
   await checkNoOverflow(page, 320, reason);
 }
 
-async function checkWavingScene(browser, origin) {
-  const assets = await Promise.all(['human', 'unitree-g1'].map(async name => {
-    const buffer = await fs.readFile(path.join(root, 'files/research', name + '.glb'));
-    assert.equal(buffer.readUInt32LE(0), 0x46546c67, name + ' must be a GLB');
-    const gltf = JSON.parse(buffer.subarray(20, 20 + buffer.readUInt32LE(12)).toString().trim());
-    const joints = new Set((gltf.skins || []).flatMap(skin => skin.joints));
-    const rotations = (gltf.animations || []).flatMap(animation => animation.channels.filter(channel => channel.target.path === 'rotation'));
-    const duration = Math.max(...(gltf.animations || []).flatMap(animation => animation.samplers.map(sampler => gltf.accessors[sampler.input].max?.[0] || 0)));
-    assert.ok(rotations.length >= 2 && duration >= 5.9 && duration <= 6.1, name + ' needs a six-second articulated wave clip');
-    if (name === 'human') {
-      assert.ok(joints.size && rotations.some(channel => joints.has(channel.target.node)), 'The human clip must animate skin joints');
-      assert.ok(gltf.nodes.some(node => node.skin !== undefined && gltf.meshes[node.mesh]?.primitives.some(primitive => primitive.attributes.JOINTS_0 !== undefined && primitive.attributes.WEIGHTS_0 !== undefined)), 'The human surface must have joint indices and skin weights');
-    } else {
-      assert.ok(new Set(rotations.map(channel => channel.target.node)).size >= 2, 'The robot clip must articulate multiple nodes');
-    }
-    return { name, joints: joints.size, rotationTracks: rotations.length, duration };
-  }));
-  const page = await browser.newPage();
-  page.on('pageerror', error => report.errors.push(error.message));
-  await page.setViewport({ width: 1440, height: 1000 });
-  await setAppearance(page, 'dark');
-  // Capture actual GPU output, excluding the independent star canvas. Recording
-  // primitive modes also distinguishes visible dots from solid color surfaces.
+async function installScenePixelProbe(page) {
   await page.evaluateOnNewDocument(() => {
     const probe = window.__waveProbe = { frames: [], requested: false, pending: false, points: 0, colorSurfaces: 0, depthSurfaces: 0 };
     for (const Context of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
@@ -342,6 +324,32 @@ async function checkWavingScene(browser, origin) {
       }
     }
   });
+}
+
+async function checkWavingScene(browser, origin) {
+  const assets = await Promise.all(['human', 'unitree-g1'].map(async name => {
+    const buffer = await fs.readFile(path.join(root, 'files/research', name + '.glb'));
+    assert.equal(buffer.readUInt32LE(0), 0x46546c67, name + ' must be a GLB');
+    const gltf = JSON.parse(buffer.subarray(20, 20 + buffer.readUInt32LE(12)).toString().trim());
+    const joints = new Set((gltf.skins || []).flatMap(skin => skin.joints));
+    const rotations = (gltf.animations || []).flatMap(animation => animation.channels.filter(channel => channel.target.path === 'rotation'));
+    const duration = Math.max(...(gltf.animations || []).flatMap(animation => animation.samplers.map(sampler => gltf.accessors[sampler.input].max?.[0] || 0)));
+    assert.ok(rotations.length >= 2 && duration >= 5.9 && duration <= 6.1, name + ' needs a six-second articulated wave clip');
+    if (name === 'human') {
+      assert.ok(joints.size && rotations.some(channel => joints.has(channel.target.node)), 'The human clip must animate skin joints');
+      assert.ok(gltf.nodes.some(node => node.skin !== undefined && gltf.meshes[node.mesh]?.primitives.some(primitive => primitive.attributes.JOINTS_0 !== undefined && primitive.attributes.WEIGHTS_0 !== undefined)), 'The human surface must have joint indices and skin weights');
+    } else {
+      assert.ok(new Set(rotations.map(channel => channel.target.node)).size >= 2, 'The robot clip must articulate multiple nodes');
+    }
+    return { name, joints: joints.size, rotationTracks: rotations.length, duration };
+  }));
+  const page = await browser.newPage();
+  page.on('pageerror', error => report.errors.push(error.message));
+  await page.setViewport({ width: 1440, height: 1000 });
+  await setAppearance(page, 'dark');
+  // Capture actual GPU output, excluding the independent star canvas. Recording
+  // primitive modes also distinguishes visible dots from solid color surfaces.
+  await installScenePixelProbe(page);
   try {
     await page.goto(origin, { waitUntil: 'load' });
     await page.$eval('.research-atmosphere', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
@@ -580,6 +588,8 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
   assert.equal(report.scene.resources.filter(resource => new URL(resource.url).pathname.endsWith('.glb')).length, 2, 'The scene should load exactly two model files');
   assert.equal(new Set(requests).size, requests.length, 'Scrolling and resizing must not download scene resources again');
   assert.ok(report.scene.resources.every(resource => resource.url.startsWith(origin + '/') && resource.status === 200 && resource.bytes > 0), 'The module and models must be self-hosted, successful resources');
+  await scene.click('[data-scene-expand]');
+  await scene.waitForSelector('.research-scene-dialog[open]');
   const canLoseContext = await scene.$eval('.research-figures canvas', canvas => {
     const extension = canvas.getContext('webgl2').getExtension('WEBGL_lose_context');
     if (!extension) return false;
@@ -587,6 +597,7 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
   });
   assert.ok(canLoseContext, 'Browser QA needs WebGL context-loss support');
   await checkSceneFallback(scene, expectedParagraphs, 'WebGL context loss');
+  assert.equal(await scene.$eval('.research-scene-dialog', dialog => dialog.open), false, 'Context loss should close the expanded view');
   report.scene.fallbacks.push('context-loss');
   await context.close();
 
@@ -614,6 +625,140 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
     report.scene.fallbacks.push(failure);
     await fallback.close();
   }
+}
+
+async function captureScenePixels(page, action) {
+  const index = await page.evaluate(() => { window.__waveProbe.requested = true; return window.__waveProbe.frames.length; });
+  await action();
+  await page.waitForFunction(index => window.__waveProbe.frames.length > index, { polling: 50 }, index);
+  return index;
+}
+
+async function checkWebGLResolution(page, state) {
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('.research-figures canvas'), rect = canvas.getBoundingClientRect();
+    const gl = canvas.getContext('webgl2');
+    return Math.abs(gl.drawingBufferWidth - rect.width * devicePixelRatio) <= 1 && Math.abs(gl.drawingBufferHeight - rect.height * devicePixelRatio) <= 1;
+  }, { polling: 50, timeout: 5000 });
+  const resolution = await page.$eval('.research-figures canvas', canvas => {
+    const rect = canvas.getBoundingClientRect(), gl = canvas.getContext('webgl2');
+    return { dpr: devicePixelRatio, cssWidth: rect.width, cssHeight: rect.height, pixelsWidth: gl.drawingBufferWidth, pixelsHeight: gl.drawingBufferHeight };
+  });
+  report.sceneView.resolutions.push({ state, ...resolution });
+}
+
+async function checkSceneViewControls(browser, origin, expectedParagraphs) {
+  report.sceneView = { resolutions: [], repulsion: [] };
+  const context = await browser.createBrowserContext();
+  for (const { width, dpr } of [{ width: 1440, dpr: 1 }, { width: 390, dpr: 2.5 }, { width: 320, dpr: 3 }]) {
+    const page = await context.newPage();
+    page.on('pageerror', error => report.errors.push(error.message));
+    await page.setViewport({ width, height: width === 1440 ? 1000 : 844, deviceScaleFactor: dpr, hasTouch: width < 1440 });
+    await installScenePixelProbe(page);
+    await setAppearance(page, width === 390 ? 'light' : 'dark');
+    await page.goto(origin, { waitUntil: 'load' });
+    await page.$eval('.research-atmosphere', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await page.waitForSelector('.research-atmosphere[data-scene="ready"]', { timeout: 30000 });
+    await page.waitForSelector('.research-figures canvas[data-ready="true"]');
+    await checkWebGLResolution(page, 'inline');
+    await page.click('.research-reset');
+    const initial = await sceneView(page);
+    assert.equal(initial.zoom, 1, 'Reset should start at 100 percent zoom');
+    await page.click('[data-scene-zoom="in"]');
+    assert.ok((await sceneView(page)).zoom > 1, 'Zoom in must enlarge the model view');
+    await page.click('[data-scene-zoom="out"]');
+    assert.ok(Math.abs((await sceneView(page)).zoom - 1) <= .001, 'Zoom out should reverse one zoom-in step');
+    if (width === 1440) {
+      for (const [choice, limit] of [['in', 2.8], ['out', .75]]) {
+        await page.$eval(`[data-scene-zoom="${choice}"]`, button => { for (let i = 0; i < 24; i++) button.click(); });
+        assert.equal((await sceneView(page)).zoom, limit, 'Zoom buttons must stop at their bounds');
+      }
+      await page.click('.research-reset');
+      await page.$eval('.research-figures', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      const box = await page.$eval('.research-figures', element => { const r = element.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+      await page.mouse.move(box.x, box.y);
+      const scrollBefore = await page.evaluate(() => scrollY);
+      await page.mouse.wheel({ deltaY: -100 });
+      await page.waitForFunction(() => Number(document.querySelector('.research-figures').dataset.zoom) > 1, { polling: 50 });
+      assert.ok(Math.abs(await page.evaluate(() => scrollY) - scrollBefore) <= 1, 'Wheel over the artwork should zoom without scrolling the page');
+      const wheelView = await sceneView(page);
+      const ctrlPrevented = await page.$eval('.research-figures', host => {
+        const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -100 });
+        host.dispatchEvent(event); return event.defaultPrevented;
+      });
+      assert.equal(ctrlPrevented, false, 'Ctrl-wheel must remain available for native browser zoom');
+      assert.deepEqual(await sceneView(page), wheelView, 'Ctrl-wheel must not change model zoom');
+      const prose = await page.$eval('.research-prose p', element => { const r = element.getBoundingClientRect(); return { x: r.left + 15, y: r.top + 12 }; });
+      await page.mouse.move(prose.x, prose.y); await page.mouse.wheel({ deltaY: 160 });
+      await page.waitForFunction(before => scrollY > before + 20, { polling: 50 }, scrollBefore);
+      assert.deepEqual(await sceneView(page), wheelView, 'Page scrolling outside the artwork must not zoom it');
+      await page.focus('.research-orbit'); await page.keyboard.press('+');
+      assert.ok((await sceneView(page)).zoom > wheelView.zoom, 'Keyboard + must zoom the view');
+      await page.keyboard.press('ArrowRight'); await page.keyboard.press('Home');
+      assert.deepEqual(await sceneView(page), initial, 'Home must reset rotation, tilt and zoom together');
+      await page.$eval('.research-figures', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await page.mouse.move(2, 2);
+      const baseline = await captureScenePixels(page, () => page.evaluate(() => window.dispatchEvent(new CustomEvent('themechange'))));
+      for (const side of [0, 1]) {
+        const point = await page.evaluate(({ baseline, side }) => {
+          const frame = window.__waveProbe.frames[baseline], rect = document.querySelector('.research-figures canvas').getBoundingClientRect();
+          let xSum = 0, ySum = 0, weight = 0;
+          for (let y = Math.floor(frame.height * .3); y < frame.height * .7; y++) for (let x = Math.floor(frame.width * (side ? .6 : .15)); x < frame.width * (side ? .85 : .4); x++) {
+            const alpha = frame.pixels[(y * frame.width + x) * 4 + 3];
+            xSum += x * alpha; ySum += y * alpha; weight += alpha;
+          }
+          return { x: rect.left + (xSum / weight + .5) * rect.width / frame.width, y: rect.top + (frame.height - ySum / weight - .5) * rect.height / frame.height };
+        }, { baseline, side });
+        const hovered = await captureScenePixels(page, () => page.mouse.move(point.x, point.y));
+        assert.deepEqual(await sceneView(page), initial, 'Hover repulsion must not rotate or zoom the camera');
+        const changed = await page.evaluate(({ baseline, hovered }) => {
+          const a = window.__waveProbe.frames[baseline].pixels, b = window.__waveProbe.frames[hovered].pixels;
+          let count = 0; for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2] || a[i + 3] !== b[i + 3]) count++;
+          return count;
+        }, { baseline, hovered });
+        assert.ok(changed > 10, 'Hovering each figure should visibly displace its dots');
+        await page.$('.research-figures').then(element => element.screenshot({ path: path.join(output, `scene-repel-${side}.png`) }));
+        const restored = await captureScenePixels(page, () => page.mouse.move(2, 2));
+        assert.ok(await page.evaluate(({ baseline, restored }) => {
+          const a = window.__waveProbe.frames[baseline].pixels, b = window.__waveProbe.frames[restored].pixels;
+          return a.every((value, index) => value === b[index]);
+        }, { baseline, restored }), 'Leaving the artwork should restore the exact frozen point-cloud pose');
+        report.sceneView.repulsion.push({ side, changedPixels: changed, restored: true });
+      }
+      report.sceneView.zoomBounds = [.75, 2.8];
+      report.sceneView.wheelScoped = true;
+      report.sceneView.keyboardReset = true;
+    } else {
+      await page.click('.research-reset');
+      await page.$eval('.research-orbit', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      const before = await page.evaluate(() => scrollY);
+      await touchScene(page, 0, -130);
+      await page.waitForFunction(before => scrollY > before + 20, { polling: 50 }, before);
+    }
+    await checkResearchProse(page, expectedParagraphs);
+    await checkNoOverflow(page, width, 'Zoom controls');
+    await page.evaluate(() => { window.__inlineSceneCanvas = document.querySelector('.research-figures canvas'); });
+    await page.click('[data-scene-expand]');
+    await page.waitForSelector('.research-scene-dialog[open]');
+    assert.ok(await page.evaluate(() => document.querySelector('.research-dialog-stage .research-figures canvas') === window.__inlineSceneCanvas), 'Expanded view must reuse the same scene and models');
+    await checkWebGLResolution(page, 'expanded');
+    await page.click('[data-scene-zoom="in"]');
+    assert.ok((await sceneView(page)).zoom > 1, 'Expanded view should keep zoom controls active');
+    await page.$('.research-scene-dialog').then(element => element.screenshot({ path: path.join(output, `scene-expanded-${width}-dpr${dpr}.png`) }));
+    if (width === 1440) {
+      await page.click('[data-scene-close]');
+      await page.click('[data-scene-expand]');
+    }
+    await page.keyboard.press('Escape');
+    assert.equal(await page.$eval('.research-scene-dialog', dialog => dialog.open), false, 'Escape must close the expanded view');
+    assert.ok(await page.evaluate(() => document.activeElement === document.querySelector('[data-scene-expand]')), 'Closing should restore focus to Expand');
+    assert.ok(await page.evaluate(() => document.querySelector('.research-atmosphere .research-figures canvas') === window.__inlineSceneCanvas), 'Closing should return the canvas to the research background');
+    assert.deepEqual(await sceneView(page), initial, 'Closing the expanded view must reset the complete view');
+    await checkWebGLResolution(page, 'returned-inline');
+    await checkNoOverflow(page, width, 'Closed expanded view');
+    await page.close();
+  }
+  await context.close();
 }
 
 async function main() {
@@ -784,6 +929,7 @@ async function main() {
     await checkThemeBehavior(browser, origin, researchParagraphs);
     await checkResearchScene(browser, origin, researchParagraphs);
     await checkWavingScene(browser, origin);
+    await checkSceneViewControls(browser, origin, researchParagraphs);
     const noScript = await browser.newPage();
     await noScript.setJavaScriptEnabled(false);
     await noScript.setViewport({ width: 390, height: 844 });
