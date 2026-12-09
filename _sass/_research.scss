@@ -145,10 +145,10 @@ html { scroll-behavior: smooth; background: var(--kw-bg); }
   .research-interests .academic-section-heading { border-bottom: 0; padding-bottom: 5px; }
   .research-atmosphere { position: relative; isolation: isolate; margin-top: 4px; overflow: visible; background: radial-gradient(ellipse farthest-side, var(--kw-surface) 25%, var(--kw-bg) 100%); }
   .research-stars { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-  .research-figures { position: absolute; z-index: 0; right: -18px; top: 50%; width: 280px; height: 310px; margin-top: 0; transform: translateY(-50%); visibility: hidden; touch-action: pan-y pinch-zoom; cursor: grab;
+  .research-figures { --research-figure-opacity: 1; position: absolute; z-index: 0; right: -18px; top: 50%; width: 280px; height: 310px; margin-top: 0; transform: translateY(-50%); visibility: hidden; opacity: 0; transition: opacity .35s ease-out; touch-action: pan-y pinch-zoom; cursor: grab;
     canvas { display: block; width: 100%; height: 100%; }
   }
-  [data-scene="ready"] .research-figures { visibility: visible; }
+  [data-scene="ready"] .research-figures { visibility: visible; opacity: var(--research-figure-opacity); }
   .research-figures:focus-visible { outline: 1px solid var(--kw-accent); outline-offset: -1px; }
   .is-orbiting .research-figures { cursor: grabbing; }
   .research-prose { position: relative; max-width: calc(100% - 215px); padding: 21px 20px 23px;
@@ -203,7 +203,7 @@ html { scroll-behavior: smooth; background: var(--kw-bg); }
 }
 @media (max-width: 1100px) {
   .research-site .research-prose { max-width: none; }
-  .research-site .research-figures { left: 50%; right: auto; width: min(640px, calc(100% + 40px), 100vw); height: clamp(360px, 100%, 500px); margin-top: 0; transform: translate(-50%, -50%); opacity: .25; pointer-events: none; }
+  .research-site .research-figures { --research-figure-opacity: .25; left: 50%; right: auto; width: min(640px, calc(100% + 40px), 100vw); height: clamp(360px, 100%, 500px); margin-top: 0; transform: translate(-50%, -50%); pointer-events: none; }
 }
 @media (max-width: 1000px) {
   .research-site {
@@ -279,7 +279,7 @@ html { scroll-behavior: smooth; background: var(--kw-bg); }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .research-site .research-emphasis { transition: none; }
+  .research-site .research-emphasis, .research-site .research-figures { transition: none; }
 }
 @media print {
   :root, html[data-theme] { @include research-light; color-scheme: light; }

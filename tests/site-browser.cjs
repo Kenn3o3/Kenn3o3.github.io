@@ -304,11 +304,44 @@ async function checkSceneAffordance(page, interactive) {
   }
 }
 
-async function checkSceneFallback(page, expectedParagraphs, reason) {
+async function captureStarFrame(page) {
+  return page.$eval('.research-stars', canvas => ({
+    key: [canvas.width, canvas.height, document.documentElement.dataset.theme].join(':'),
+    pixels: canvas.toDataURL()
+  }));
+}
+
+async function checkSameStarPixels(page, actual, expected, reason) {
+  const difference = await page.evaluate(async ({ actual, expected }) => {
+    const decode = async source => {
+      const bitmap = await createImageBitmap(await (await fetch(source)).blob());
+      const canvas = document.createElement('canvas'); canvas.width = bitmap.width; canvas.height = bitmap.height;
+      const context = canvas.getContext('2d'); context.drawImage(bitmap, 0, 0); bitmap.close();
+      return context.getImageData(0, 0, canvas.width, canvas.height).data;
+    };
+    const [a, b] = await Promise.all([decode(actual), decode(expected)]);
+    let changedPixels = 0, maxDifference = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      let delta = Math.abs(a[i + 3] - b[i + 3]);
+      for (let channel = 0; channel < 3; channel++) delta = Math.max(delta, Math.abs(a[i + channel] * a[i + 3] - b[i + channel] * b[i + 3]) / 255);
+      maxDifference = Math.max(maxDifference, delta);
+      // Bound cross-backend antialiasing noise; legacy silhouettes change thousands of pixels.
+      if (delta > 2) changedPixels++;
+    }
+    return { changedPixels, maxDifference, pixelCount: a.length / 4, expectedPixelCount: b.length / 4 };
+  }, { actual, expected });
+  const allowedPixels = Math.max(8, Math.ceil(difference.pixelCount * .00002));
+  assert.ok(difference.pixelCount === difference.expectedPixelCount && difference.changedPixels <= allowedPixels, `${reason}: ${JSON.stringify({ ...difference, allowedPixels })}`);
+}
+
+async function checkSceneFallback(page, expectedParagraphs, reason, healthyStarFrames) {
   await page.waitForSelector('.research-atmosphere[data-scene="fallback"]', { timeout: 20000 });
   await checkSceneAffordance(page, false);
   await page.waitForSelector('.research-stars[data-ready="true"]');
   assert.ok(await page.$eval('.research-stars', canvas => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some((value, index) => index % 4 === 3 && value > 0)), `${reason}: the 2D fallback must still render`);
+  const stars = await captureStarFrame(page);
+  assert.ok(healthyStarFrames.has(stars.key), `${reason}: a healthy stars-only reference must exist at the same size and theme`);
+  await checkSameStarPixels(page, stars.pixels, healthyStarFrames.get(stars.key), `${reason}: errors must retain only the same stars, without substitute figure silhouettes (${stars.key})`);
   await checkResearchProse(page, expectedParagraphs);
   await checkNoOverflow(page, page.viewport().width, reason);
 }
@@ -484,17 +517,18 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
   });
   const isResource = url => /\/research-3d\.min\.js$|\.glb$/.test(new URL(url).pathname);
   const requests = [], responses = [], held = [];
-  let releaseModels = false;
+  let releaseModels = false, modelsHeld = () => {};
   await scene.setRequestInterception(true);
   scene.on('request', request => {
     if (isResource(request.url())) requests.push(request.url());
-    if (!releaseModels && new URL(request.url()).pathname.endsWith('.glb')) held.push(request);
+    if (!releaseModels && new URL(request.url()).pathname.endsWith('.glb')) { held.push(request); if (held.length === 2) modelsHeld(); }
     else request.continue();
   });
   scene.on('response', response => {
     if (isResource(response.url())) responses.push(response.buffer().then(buffer => ({ url: response.url(), bytes: buffer.length, status: response.status() })));
   });
   report.scene = { interactions: [], fallbacks: [] };
+  const healthyStarFrames = new Map();
   await scene.setViewport({ width: 390, height: 180, deviceScaleFactor: 1, hasTouch: true });
   await setAppearance(scene, 'light');
   await scene.goto(origin + '/publications/', { waitUntil: 'load' });
@@ -507,17 +541,32 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
   await loadImages(scene);
   await scene.$eval('.research-atmosphere', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
   await scene.waitForSelector('.research-atmosphere[data-scene="loading"]');
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('Both model requests must reach the delayed-loading gate')), 20000);
+    modelsHeld = () => { clearTimeout(timeout); resolve(); };
+    if (held.length === 2) modelsHeld();
+  });
   const positions = () => scene.$$eval('.research-prose > p, .research-contact', elements => elements.map(element => {
     const rect = element.getBoundingClientRect();
     return { top: rect.top + scrollY, height: rect.height };
   }));
   const beforeLoading = await positions();
+  // With motion frozen, only the WebGL layer should change when models arrive.
+  // Comparing rendered pixels catches any temporary legacy silhouette without
+  // depending on the number, geometry or implementation of the stars.
+  const loadingStars = await captureStarFrame(scene);
+  await scene.$('.research-atmosphere').then(element => element.screenshot({ path: path.join(output, 'scene-models-loading.png') }));
   releaseModels = true;
   await Promise.all(held.map(request => request.continue()));
   await scene.waitForSelector('.research-atmosphere[data-scene="ready"]', { timeout: 30000 });
   await scene.waitForSelector('.research-figures canvas[data-ready="true"]');
   await settleScene(scene);
   const afterLoading = await positions();
+  const readyStars = await captureStarFrame(scene);
+  assert.equal(readyStars.key, loadingStars.key, 'Loading must preserve the star canvas size and theme');
+  await checkSameStarPixels(scene, readyStars.pixels, loadingStars.pixels, 'The 2D layer must remain stars-only before and after the real 3D models arrive');
+  healthyStarFrames.set(readyStars.key, readyStars.pixels);
+  report.scene.loadingStarsOnly = true;
   assert.ok(beforeLoading.every((position, index) => Math.abs(position.top - afterLoading[index].top) <= 1 && Math.abs(position.height - afterLoading[index].height) <= 1), 'Loading the 3D models must not move research prose or contacts');
   report.scene.layoutStable = true;
   await checkSceneAffordance(scene, false);
@@ -582,6 +631,8 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
       await scene.click(`[data-theme-choice="${theme}"]`);
       await checkTheme(scene, theme, theme);
       await scene.$eval('.research-atmosphere', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      const stars = await captureStarFrame(scene);
+      healthyStarFrames.set(stars.key, stars.pixels);
       await scene.$('.research-atmosphere').then(element => element.screenshot({ path: path.join(output, `scene-${width}-${theme}.png`) }));
     }
     report.scene.interactions.push({ width, drag: width === 1440, keyboard: width === 1440, textSelection: true, touchScroll: width < 1440 });
@@ -608,14 +659,26 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
   assert.ok(report.scene.resources.every(resource => resource.url.startsWith(origin + '/') && resource.status === 200 && resource.bytes > 0), 'The module and models must be self-hosted, successful resources');
   await scene.setViewport({ width: 1440, height: 1000 });
   await checkSceneAffordance(scene, true);
+  await scene.waitForFunction(() => matchMedia('(prefers-reduced-motion: reduce)').matches && document.querySelector('.research-atmosphere').dataset.motion === 'reduced', { polling: 50 });
+  await settleScene(scene);
+  const contextLossStars = await captureStarFrame(scene);
+  healthyStarFrames.set(contextLossStars.key, contextLossStars.pixels);
   const canLoseContext = await scene.$eval('.research-figures canvas', canvas => {
     const extension = canvas.getContext('webgl2').getExtension('WEBGL_lose_context');
     if (!extension) return false;
+    window.__restoreSceneContext = () => extension.restoreContext();
     extension.loseContext(); return true;
   });
   assert.ok(canLoseContext, 'Browser QA needs WebGL context-loss support');
-  await checkSceneFallback(scene, expectedParagraphs, 'WebGL context loss');
+  await checkSceneFallback(scene, expectedParagraphs, 'WebGL context loss', healthyStarFrames);
   report.scene.fallbacks.push('context-loss');
+  const lostDraws = await sceneDraws(scene);
+  await scene.evaluate(() => window.__restoreSceneContext());
+  await scene.waitForSelector('.research-atmosphere[data-scene="ready"]', { timeout: 20000 });
+  await scene.waitForFunction(before => window.__sceneDraws > before, { polling: 50 }, lostDraws);
+  await checkSceneAffordance(scene, true);
+  await checkSameStarPixels(scene, (await captureStarFrame(scene)).pixels, contextLossStars.pixels, 'Restoring WebGL must leave the stars-only layer unchanged');
+  report.scene.contextRestored = true;
   await context.close();
 
   for (const failure of ['webgl-unavailable', 'model-error', 'module-error']) {
@@ -638,7 +701,7 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
     }
     await fallback.goto(origin, { waitUntil: 'load' });
     await fallback.$eval('.research-atmosphere', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
-    await checkSceneFallback(fallback, expectedParagraphs, failure);
+    await checkSceneFallback(fallback, expectedParagraphs, failure, healthyStarFrames);
     report.scene.fallbacks.push(failure);
     await fallback.close();
   }
