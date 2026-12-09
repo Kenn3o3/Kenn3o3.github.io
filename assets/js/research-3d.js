@@ -146,8 +146,8 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
           vec2 away = viewPosition.xy - mousePosition;
           float distance = length(away);
           float influence = pow(1.0 - smoothstep(0.0, mouseRadius, distance), 2.0) * pointPush;
-          viewPosition.xy += away / max(distance, .0001) * influence * mouseRadius * 1.4;
-          viewPosition.z += influence * mouseRadius;
+          viewPosition.xy += away * influence * 1.35;
+          viewPosition.z += influence * mouseRadius * .25;
           gl_Position = projectionMatrix * viewPosition;
           gl_PointSize = pointSize * pixelRatio;
         }`,
@@ -266,7 +266,7 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
   }
   function updateRadius() {
     const width = host.getBoundingClientRect().width;
-    hoverUniforms.mouseRadius.value = clamp(width * .12, 26, 44) * (camera.right - camera.left) / (width * zoom);
+    hoverUniforms.mouseRadius.value = clamp(width * .065, 14, 24) * (camera.right - camera.left) / (width * zoom);
   }
   function setZoom(value) {
     zoom = clamp(value, .75, 2.8); camera.zoom = zoom;
