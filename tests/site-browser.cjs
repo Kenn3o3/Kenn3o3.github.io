@@ -429,9 +429,16 @@ async function checkWavingScene(browser, origin) {
       minimumActivity = Math.min(minimumActivity, activity);
     }
     assert.ok(minimumActivity > .5, `${name}: waving forearm/hand must keep moving in every 0.75s window over more than two clip cycles (${minimumActivity.toFixed(3)} degrees minimum)`);
+    const torso = tracks.filter(track => name === 'human' ? /^spine_/.test(track.node) : /^waist_(yaw|roll|pitch)_link$/.test(track.node));
+    assert.ok(torso.length, name + ' must animate anatomical spine or waist joints');
+    const torsoRangeDegrees = Math.max(...torso.map(track => {
+      const samples = Array.from({ length: 24 }, (_, sample) => pose(track, sample / 4));
+      return Math.max(...samples.flatMap(a => samples.map(b => angle(a, b))));
+    }));
+    assert.ok(torsoRangeDegrees > 2.5, `${name}: body sway must come from visible spine/waist articulation (${torsoRangeDegrees.toFixed(3)} degrees range)`);
     const seamDegrees = Math.max(...tracks.map(track => angle(track.values[0], track.values.at(-1))));
     assert.ok(seamDegrees < .05, `${name}: the clip must meet smoothly at its loop seam (${seamDegrees.toFixed(3)} degrees)`);
-    return { name, joints: joints.size, rotationTracks: rotations.length, duration, minimumWavingDegrees: minimumActivity, seamDegrees };
+    return { name, joints: joints.size, rotationTracks: rotations.length, duration, minimumWavingDegrees: minimumActivity, torsoRangeDegrees, seamDegrees };
   }));
   const page = await browser.newPage();
   page.on('pageerror', error => report.errors.push(error.message));
@@ -498,10 +505,36 @@ async function checkWavingScene(browser, origin) {
       const wrap = seams.flatMap(tick => [0, 1].map(side => ({ side, tick,
         before: changed(at(tick - 1), at(tick), side), crossing: changed(at(tick), at(tick + 1), side), after: changed(at(tick + 1), at(tick + 2), side)
       })));
-      return { frames: frames.length, leftChanged: frames.slice(1).map(frame => changed(frames[0], frame, 0)), rightChanged: frames.slice(1).map(frame => changed(frames[0], frame, 1)), armWindows, wrap };
+      // Central chest regions exclude the independently waving hands and head.
+      const regionChanges = (a, b, x0, x1, y0, y1) => {
+        let count = 0;
+        for (let y = Math.floor(a.height * y0); y < a.height * y1; y++) for (let x = Math.floor(a.width * x0); x < a.width * x1; x++) {
+          const index = (y * a.width + x) * 4;
+          if ([0, 1, 2, 3].some(channel => Math.abs(a.pixels[index + channel] - b.pixels[index + channel]) > 2)) count++;
+        }
+        return count;
+      };
+      const torsoChanges = [[.235, .335], [.68, .78]].map(([x0, x1]) => Math.max(...frames.slice(1).map(frame => regionChanges(frames[0], frame, x0, x1, .40, .62))));
+      const feet = [0, 1].map(side => {
+        const x0 = side / 2, x1 = (side + 1) / 2;
+        const centers = frames.map(frame => {
+          let xSum = 0, ySum = 0, weight = 0;
+          for (let y = 0; y < frame.height * .15; y++) for (let x = Math.floor(frame.width * x0); x < frame.width * x1; x++) {
+            const alpha = frame.pixels[(y * frame.width + x) * 4 + 3];
+            xSum += x * alpha; ySum += y * alpha; weight += alpha;
+          }
+          return { x: xSum / weight, y: ySum / weight, weight };
+        });
+        return { painted: centers.every(center => center.weight > 0),
+          maxShiftPixels: Math.max(...centers.map(center => Math.hypot(center.x - centers[0].x, center.y - centers[0].y))),
+          changedPixels: Math.max(...frames.slice(1).map(frame => regionChanges(frames[0], frame, x0, x1, 0, .15))) };
+      });
+      return { frames: frames.length, leftChanged: frames.slice(1).map(frame => changed(frames[0], frame, 0)), rightChanged: frames.slice(1).map(frame => changed(frames[0], frame, 1)), armWindows, wrap, torsoChanges, feet };
     }, { ticks, quarterTicks, seams });
     assert.equal(motion.frames, ticks.length, 'Capture more than two full clip cycles');
     assert.ok(motion.armWindows.every(count => count > 10), 'Both waving arms must visibly move during every 0.75s observation window');
+    assert.ok(motion.torsoChanges.every(count => count > 10), 'Both chest regions must visibly move independently of the waving hands');
+    assert.ok(motion.feet.every(foot => foot.painted && foot.maxShiftPixels < .1 && foot.changedPixels <= 4), `Both figures must keep their feet planted throughout the sway: ${JSON.stringify(motion.feet)}`);
     assert.ok(motion.wrap.every(seam => seam.crossing <= Math.max(seam.before, seam.after) * 2 + 20), 'A loop boundary must not introduce an abrupt visual jump');
     assert.ok(motion.leftChanged.some(count => count > 10) && motion.rightChanged.some(count => count > 10), 'Both human and robot point clouds must visibly articulate at a fixed camera angle');
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'dark' }]);
