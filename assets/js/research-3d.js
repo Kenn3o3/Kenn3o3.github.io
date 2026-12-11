@@ -6,7 +6,7 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-export async function mountResearchScene(wrapper, { requestRender, isReduced }) {
+export async function mountResearchScene(wrapper, { requestRender, isReduced, seekProgress }) {
   const host = wrapper.querySelector('.research-figures');
   const interactive = matchMedia('(min-width: 1101px)');
   const canvas = document.createElement('canvas');
@@ -316,8 +316,7 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
 
   const initial = { yaw: -.3, pitch: -.04 };
   let { yaw, pitch } = initial;
-  const minZoom = .75, maxZoom = 2.8;
-  let zoom = 1, displayedZoom = 1;
+  let progress = 0;
   let drag = null, lost = false;
   let lastTime = 0, lastReduced = isReduced();
   const degrees = radians => Math.round(radians * 180 / Math.PI);
@@ -327,21 +326,20 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
     return x * x * (3 - 2 * x);
   }
 
-  function frameZoom(delta, time, reduced) {
-    const desired = interactive.matches ? zoom : 1;
-    displayedZoom = reduced || !interactive.matches || Math.abs(desired - displayedZoom) < .002
-      ? desired : displayedZoom + (desired - displayedZoom) * (1 - Math.exp(-delta * 15));
-    const approach = ease(1, 1.90, displayedZoom);
-    const fusion = clamp((displayedZoom - 1.32) / (maxZoom - 1.32), 0, 1);
+  function frameStory(time, reduced) {
+    const stage = reduced ? Number(progress >= .5) : progress;
+    const approach = ease(0, .50, stage);
+    const fusion = clamp((stage - .18) / .82, 0, 1);
     for (const actor of actors) actor.root.position.x = actor.x * (1 - .82 * approach);
     for (const depth of depthPasses) depth.visible = fusion === 0;
     fusionUniforms.fusion.value = fusion;
     fusionUniforms.globeAngle.value = time * .00019;
     // Keep the approaching figures in frame, then give the sphere room to grow.
-    const opticalZoom = displayedZoom <= 1 ? displayedZoom
-      : 1 + .34 * ease(1, 1.65, displayedZoom) + 1.46 * ease(1.48, maxZoom, displayedZoom);
+    const sphereScale = interactive.matches ? 2.8 : 2.4;
+    const opticalZoom = 1 + .34 * ease(0, .36, stage) + (sphereScale - 1.34) * ease(.27, 1, stage);
     if (camera.zoom !== opticalZoom) {
       camera.zoom = opticalZoom;
+      host.dataset.zoom = opticalZoom.toFixed(3);
       camera.updateProjectionMatrix();
       updateRadius();
     }
@@ -349,18 +347,19 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
 
   function announce() {
     host.dataset.yaw = String(degrees(yaw)); host.dataset.pitch = String(degrees(pitch));
-    host.dataset.zoom = zoom.toFixed(3);
+    host.dataset.zoom = camera.zoom.toFixed(3);
     if (interactive.matches && !lost) {
       host.setAttribute('aria-valuenow', String(degrees(yaw)));
-      const shape = zoom >= 2.65 ? ', merged sphere' : zoom > 1.32 ? ', converging particles' : '';
-      host.setAttribute('aria-valuetext', `${degrees(yaw)} degrees rotation, ${degrees(pitch)} degrees tilt, ${Math.round(zoom * 100)} percent zoom${shape}`);
+      const shape = isReduced() ? (progress >= .5 ? 'merged sphere' : 'human and robot')
+        : progress >= .98 ? 'merged sphere' : progress > .18 ? 'converging particles' : 'human and robot';
+      host.setAttribute('aria-valuetext', `${degrees(yaw)} degrees rotation, ${degrees(pitch)} degrees tilt, ${shape}`);
     }
   }
   function render(time = lastTime, reduced = lastReduced) {
     if (lost) return;
     const delta = Math.min(Math.max((time - lastTime) / 1000, 0), .08);
     lastTime = time; lastReduced = reduced;
-    frameZoom(delta, reduced ? 0 : time, reduced);
+    frameStory(reduced ? 0 : time, reduced);
     const target = pointer.active && !drag ? 1 : 0;
     pointer.strength = reduced ? target : pointer.strength + (target - pointer.strength) * (1 - Math.exp(-delta * 16));
     if (!target && pointer.strength < .002) pointer.strength = 0;
@@ -391,7 +390,7 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
     host.tabIndex = enabled ? 0 : -1;
     if (enabled) {
       host.removeAttribute('aria-hidden'); host.setAttribute('role', 'slider');
-      host.setAttribute('aria-label', 'Human and robot point clouds. Zoom in to merge them into a sphere. Drag or use arrow keys to rotate, scroll or use plus and minus to zoom, Home resets.');
+      host.setAttribute('aria-label', 'Research point clouds. Scroll the page to merge the figures. Drag or use arrow keys to rotate, plus and minus move through the transition, Home resets.');
       host.setAttribute('aria-valuemin', '-180'); host.setAttribute('aria-valuemax', '180');
       announce();
     } else {
@@ -404,9 +403,10 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
     const width = host.getBoundingClientRect().width;
     hoverUniforms.mouseRadius.value = clamp(width * .065, 14, 24) * (camera.right - camera.left) / (width * camera.zoom);
   }
-  function setZoom(value) {
-    zoom = clamp(value, minZoom, maxZoom);
-    clearPointer(true); announce(); requestRender();
+  function setProgress(value) {
+    progress = value;
+    clearPointer(true);
+    announce();
   }
   function clearPointer(immediate = false) {
     pointer.active = false;
@@ -426,7 +426,12 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
     drag = null; wrapper.classList.remove('is-orbiting');
     if (previous?.element.hasPointerCapture(previous.id)) previous.element.releasePointerCapture(previous.id);
   }
-  function resetView() { cancelDrag(); ({ yaw, pitch } = initial); displayedZoom = 1; setZoom(1); }
+  function resetView() {
+    cancelDrag(); clearPointer(true);
+    ({ yaw, pitch } = initial);
+    if (progress > 0) seekProgress(0);
+    announce(); requestRender();
+  }
   function pointerDown(event) {
     if (event.button !== 0 || !event.isPrimary || lost) return;
     clearPointer(true);
@@ -463,18 +468,15 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
     pointer.active = true; requestRender();
   });
   host.addEventListener('pointerleave', () => { clearPointer(); requestRender(); });
-  host.addEventListener('wheel', event => {
-    if (event.ctrlKey || lost) return;
-    event.preventDefault();
-    const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? host.clientHeight : 1);
-    setZoom(zoom * Math.exp(-clamp(delta, -180, 180) * .0025));
-  }, { passive: false });
   host.addEventListener('keydown', event => {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'Escape', '+', '=', '-', '_'].includes(event.key)) return;
     event.preventDefault();
     if (event.key === 'Home') { resetView(); return; }
     if (event.key === 'Escape') { cancelDrag(); return; }
-    if (['+', '=', '-', '_'].includes(event.key)) { setZoom(zoom * (['+', '='].includes(event.key) ? 1.2 : 1 / 1.2)); return; }
+    if (['+', '=', '-', '_'].includes(event.key)) {
+      seekProgress(progress + (['+', '='].includes(event.key) ? .22 : -.22));
+      requestRender(); return;
+    }
     yaw = wrap(yaw + (event.key === 'ArrowLeft' ? -.12 : event.key === 'ArrowRight' ? .12 : 0));
     pitch = clamp(pitch + (event.key === 'ArrowUp' ? -.07 : event.key === 'ArrowDown' ? .07 : 0), -.4, .4);
     announce(); requestRender();
@@ -495,5 +497,5 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
     wrapper.dataset.scene = 'ready'; requestRender();
   });
   setTheme(); resize(); announce();
-  return { render, resize, setTheme, cancelDrag };
+  return { render, resize, setTheme, cancelDrag, setProgress };
 }

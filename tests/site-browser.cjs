@@ -85,7 +85,7 @@ async function checkCanvasResolution(page) {
 }
 
 async function checkResearchProse(page, expected) {
-  const paragraphs = await page.$$eval('.research-prose > p', elements => elements.map(el => ({
+  const paragraphs = await page.$$eval('.research-topic > p', elements => elements.map(el => ({
     text: el.textContent.trim(),
     visible: el.getBoundingClientRect().height > 0 && getComputedStyle(el).visibility !== 'hidden' && Number(getComputedStyle(el).opacity) > 0
   })));
@@ -271,9 +271,9 @@ async function dragScene(page, selector, dx, dy = 0) {
   await page.mouse.up();
 }
 
-async function touchScene(page, dx, dy) {
-  await page.$eval('.research-prose p', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
-  const box = await page.$eval('.research-prose p', element => {
+async function touchScene(page, dx, dy, selector = '.research-prose p') {
+  await page.$eval(selector, element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  const box = await page.$eval(selector, element => {
     const rect = element.getBoundingClientRect();
     return { x: rect.left + 15, y: rect.top + rect.height / 2 };
   });
@@ -634,7 +634,7 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
     modelsHeld = () => { clearTimeout(timeout); resolve(); };
     if (held.length === 2) modelsHeld();
   });
-  const positions = () => scene.$$eval('.research-prose > p, .research-contact', elements => elements.map(element => {
+  const positions = () => scene.$$eval('.research-topic > p, .research-contact', elements => elements.map(element => {
     const rect = element.getBoundingClientRect();
     return { top: rect.top + scrollY, height: rect.height };
   }));
@@ -825,48 +825,26 @@ async function checkSceneDirectInteraction(browser, origin, expectedParagraphs) 
     await installScenePixelProbe(page);
     await setAppearance(page, width === 390 ? 'light' : 'dark');
     await page.goto(origin, { waitUntil: 'load' });
-    await page.$eval('.research-atmosphere', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await page.$eval('#research-interests', element => element.scrollIntoView({ block: 'start', behavior: 'instant' }));
     await page.waitForSelector('.research-atmosphere[data-scene="ready"]', { timeout: 30000 });
     await page.waitForSelector('.research-figures canvas[data-ready="true"]');
     await checkWebGLResolution(page, 'inline');
     await checkSceneAffordance(page, width === 1440);
+    const progress = () => page.$eval('.research-atmosphere', element => Number(element.dataset.researchProgress));
+    const marker = () => page.$eval('.research-prose', element => parseFloat(getComputedStyle(element, '::after').top));
     const initial = await sceneView(page);
-    assert.equal(initial.zoom, 1, 'The scene should start at 100 percent zoom');
+    assert.equal(await progress(), 0, 'The Research anchor must open on Research Goal');
+    assert.equal(initial.zoom, 1, 'The goal starts with separated figures');
+    assert.deepEqual(await page.$$eval('.research-topic h3', elements => elements.map(el => el.textContent)), ['Research Goal', 'Current Research']);
     if (width === 1440) {
       await page.focus('.research-figures');
       await page.keyboard.press('+');
-      assert.ok((await sceneView(page)).zoom > 1, 'Keyboard + must enlarge the model view');
-      await page.keyboard.press('-');
-      assert.ok(Math.abs((await sceneView(page)).zoom - 1) <= .001, 'Keyboard - should reverse one zoom-in step');
-      for (const [key, limit] of [['+', 2.8], ['-', .75]]) {
-        for (let i = 0; i < 24; i++) await page.keyboard.press(key);
-        assert.equal((await sceneView(page)).zoom, limit, 'Keyboard zoom must stop at its bounds');
-      }
-      await page.keyboard.press('Home');
-      await page.$eval('.research-figures', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
-      const box = await page.$eval('.research-figures', element => { const r = element.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
-      await page.mouse.move(box.x, box.y);
-      const scrollBefore = await page.evaluate(() => scrollY);
-      await page.mouse.wheel({ deltaY: -100 });
-      await page.waitForFunction(() => Number(document.querySelector('.research-figures').dataset.zoom) > 1, { polling: 50 });
-      assert.ok(Math.abs(await page.evaluate(() => scrollY) - scrollBefore) <= 1, 'Wheel over the artwork should zoom without scrolling the page');
-      const wheelView = await sceneView(page);
-      const ctrlPrevented = await page.$eval('.research-figures', host => {
-        const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -100 });
-        host.dispatchEvent(event); return event.defaultPrevented;
-      });
-      assert.equal(ctrlPrevented, false, 'Ctrl-wheel must remain available for native browser zoom');
-      assert.deepEqual(await sceneView(page), wheelView, 'Ctrl-wheel must not change model zoom');
-      const prose = await page.$eval('.research-prose p', element => { const r = element.getBoundingClientRect(); return { x: r.left + 15, y: r.top + 12 }; });
-      await page.mouse.move(prose.x, prose.y); await page.mouse.wheel({ deltaY: 160 });
-      await page.waitForFunction(before => scrollY > before + 20, { polling: 50 }, scrollBefore);
-      assert.deepEqual(await sceneView(page), wheelView, 'Page scrolling outside the artwork must not zoom it');
-      await page.focus('.research-figures'); await page.keyboard.press('+');
-      assert.ok((await sceneView(page)).zoom > wheelView.zoom, 'Keyboard + must zoom the view');
+      assert.ok(await progress() > .1 && await progress() < .4, 'Keyboard + must advance the page through the same transition');
       await page.keyboard.press('ArrowRight'); await page.keyboard.press('Home');
-      assert.deepEqual(await sceneView(page), initial, 'Home must reset rotation, tilt and zoom together');
-      await page.$eval('.research-figures', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      assert.equal(await progress(), 0, 'Home must return to Research Goal');
+      assert.deepEqual(await sceneView(page), initial, 'Home must reset the view');
       await page.mouse.move(2, 2);
+      const markerStart = await marker();
       const baseline = await captureScenePixels(page, () => page.evaluate(() => window.dispatchEvent(new CustomEvent('themechange'))));
       for (const side of [0, 1]) {
         const point = await page.evaluate(({ baseline, side }) => {
@@ -894,8 +872,24 @@ async function checkSceneDirectInteraction(browser, origin, expectedParagraphs) 
         }, { baseline, restored }), 'Leaving the artwork should restore the exact frozen point-cloud pose');
         report.sceneView.repulsion.push({ side, changedPixels: changed, restored: true });
       }
-      // Inspect the real point colors and the thin, fading halo at maximum zoom.
-      for (let step = 0; step < 6; step++) await page.keyboard.press('+');
+      const box = await page.$eval('.research-figures', el => {
+        const rect = el.getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      });
+      await page.mouse.move(box.x, box.y);
+      const before = await page.evaluate(() => scrollY);
+      await page.mouse.wheel({ deltaY: 55 });
+      await page.waitForFunction(() => {
+        const value = Number(document.querySelector('.research-atmosphere').dataset.researchProgress);
+        return value > .15 && value < .85;
+      }, { polling: 50 });
+      const markerMiddle = await marker();
+      assert.ok(markerMiddle > markerStart && await page.evaluate(() => scrollY) > before, 'Wheel over the art must scroll the page and move the marker');
+      await page.mouse.wheel({ deltaY: 155 });
+      await page.waitForSelector('.research-atmosphere[data-research-progress="1.000"]');
+      await page.waitForFunction(() => Number(document.querySelector('.research-figures').dataset.zoom) === 2.8);
+      assert.ok(await marker() > markerMiddle, 'The marker must arrive at Current Research');
+      await page.mouse.move(2, 2);
+      // Inspect the real point colors and the thin, fading halo at Current Research.
       const globe = await captureScenePixels(page, () => page.evaluate(() => window.dispatchEvent(new CustomEvent('themechange'))));
       const globeStats = await page.evaluate(globe => {
         const { width, height, pixels } = window.__waveProbe.frames[globe];
@@ -917,22 +911,27 @@ async function checkSceneDirectInteraction(browser, origin, expectedParagraphs) 
       assert.ok(globeStats.quadrants.every(sector => sector.blue > 15 && sector.white > 15), 'The merged sphere must interleave white and blue particles in every quadrant');
       assert.ok(globeStats.halo > 8 && globeStats.halo < globeStats.core / 4 && globeStats.brighterCore, 'The globe must have a sparse, softer exterior halo');
       await page.$('.research-figures').then(element => element.screenshot({ path: path.join(output, 'scene-globe.png') }));
-      const separated = await captureScenePixels(page, () => page.keyboard.press('Home'));
+      await page.mouse.wheel({ deltaY: -230 });
+      await page.waitForSelector('.research-atmosphere[data-research-progress="0.000"]');
+      await page.waitForFunction(() => Number(document.querySelector('.research-figures').dataset.zoom) === 1);
+      assert.equal(await marker(), markerStart, 'The marker must return to Research Goal on reverse scroll');
+      const separated = await captureScenePixels(page, () => page.evaluate(() => window.dispatchEvent(new CustomEvent('themechange'))));
       assert.ok(await page.evaluate(({ baseline, separated }) => {
         const frames = window.__waveProbe.frames;
         return frames[baseline].pixels.every((value, index) => value === frames[separated].pixels[index]);
-      }, { baseline, separated }), 'Home must restore the separated figures exactly');
+      }, { baseline, separated }), 'Scrolling back must restore the separated figures exactly with reduced motion');
       report.sceneView.globe = globeStats;
-      report.sceneView.zoomBounds = [.75, 2.8];
-      report.sceneView.wheelScoped = true;
+      report.sceneView.scrollTransition = true;
       report.sceneView.keyboardReset = true;
     } else {
       assert.equal(await page.$eval('.research-figures', element => getComputedStyle(element).pointerEvents), 'none', 'Mobile artwork must not intercept prose gestures');
-      await page.$eval('.research-prose p', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await page.$eval('#current-research', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
       const before = await page.evaluate(() => scrollY);
-      await touchScene(page, 0, -130);
+      const startProgress = await progress();
+      await touchScene(page, 0, -130, '#current-research');
       await page.waitForFunction(before => scrollY > before + 20, { polling: 50 }, before);
-      assert.deepEqual(await sceneView(page), initial, 'Native mobile scrolling must leave the decorative scene view unchanged');
+      await page.waitForFunction(start => Number(document.querySelector('.research-atmosphere').dataset.researchProgress) > start + .15, { polling: 50 }, startProgress);
+      assert.deepEqual(await sceneAngles(page), { yaw: initial.yaw, pitch: initial.pitch }, 'Native mobile scrolling must advance the story without rotating the artwork');
     }
     await checkResearchProse(page, expectedParagraphs);
     await checkNoOverflow(page, width, 'Direct scene interaction');

@@ -4,6 +4,8 @@
   const wrapper = canvas?.closest('.research-atmosphere');
   const context = canvas?.getContext('2d');
   if (!wrapper || !context) return;
+  const prose = wrapper.querySelector('.research-prose');
+  const [goal, current] = prose.querySelectorAll('.research-topic');
   const sourceURL = new URL(document.currentScript.src);
   const sceneURL = new URL('research-3d.min.js', sourceURL);
   sceneURL.search = sourceURL.search;
@@ -16,8 +18,10 @@
       const { mountResearchScene } = await import(sceneURL.href);
       scene3d = await mountResearchScene(wrapper, {
         requestRender: () => draw(reduced.matches ? 0 : clock),
-        isReduced: () => reduced.matches
+        isReduced: () => reduced.matches,
+        seekProgress
       });
+      scene3d.setProgress(readingProgress);
       wrapper.dataset.scene = 'ready';
       draw(reduced.matches ? 0 : clock);
     } catch {
@@ -42,7 +46,55 @@
   }));
   let width = 0, height = 0, visible = false, frame = 0, lastFrame = 0;
   let clock = 0, previousTime = 0;
+  let readingProgress = -1, readingFrame = 0;
   let starColor;
+
+  function readingWindow() {
+    return {
+      // Start as Current Research approaches the middle of the viewport.
+      start: Math.min(window.innerHeight * .5, 530),
+      span: clamp(goal.offsetHeight * .72, 90, 190),
+      top: current.getBoundingClientRect().top
+    };
+  }
+
+  function updateReadingProgress(refresh = false) {
+    const { start, span, top } = readingWindow();
+    const progress = clamp((start - top) / span, 0, 1);
+    if (!refresh && progress === readingProgress) return false;
+    readingProgress = progress;
+    const markerTop = goal.offsetTop + (current.offsetTop - goal.offsetTop) * progress;
+    const markerHeight = goal.offsetHeight + (current.offsetHeight - goal.offsetHeight) * progress;
+    const artProgress = reduced.matches ? Number(progress >= .5) : progress;
+    const goalCenter = goal.offsetTop + goal.offsetHeight / 2;
+    const currentCenter = current.offsetTop + current.offsetHeight / 2;
+    const artInset = Math.min(height / 2, .44 * Math.min(width + 40, 500));
+    const artCenter = clamp(prose.offsetTop + goalCenter + (currentCenter - goalCenter) * artProgress, artInset, height - artInset);
+    wrapper.style.setProperty('--research-focus', `${progress * 100}%`);
+    wrapper.style.setProperty('--research-marker-top', `${markerTop}px`);
+    wrapper.style.setProperty('--research-marker-height', `${markerHeight}px`);
+    wrapper.style.setProperty('--research-art-center', `${artCenter}px`);
+    wrapper.dataset.researchProgress = progress.toFixed(3);
+    scene3d?.setProgress(progress);
+    return true;
+  }
+
+  function seekProgress(progress) {
+    const { start, span, top } = readingWindow();
+    const destination = window.scrollY + top - start + clamp(progress, 0, 1) * span;
+    window.scrollTo({ top: progress <= 0 ? Math.floor(destination) : Math.ceil(destination), behavior: 'instant' });
+    updateReadingProgress();
+  }
+
+  window.addEventListener('scroll', () => {
+    if (readingFrame) return;
+    readingFrame = requestAnimationFrame(() => {
+      readingFrame = 0;
+      if (updateReadingProgress() && (reduced.matches || !frame) && visible && !document.hidden && wrapper.dataset.scene === 'ready') {
+        scene3d?.render(reduced.matches ? 0 : clock, reduced.matches);
+      }
+    });
+  }, { passive: true });
   function readPalette() {
     const styles = getComputedStyle(wrapper);
     starColor = styles.getPropertyValue('--kw-star').trim();
@@ -126,16 +178,18 @@
     canvas.width = Math.max(1, Math.round(width * ratio));
     canvas.height = Math.max(1, Math.round(height * ratio));
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    updateReadingProgress(true);
     scene3d?.resize();
     draw(reduced.matches ? 0 : clock);
   }
-  reduced.addEventListener('change', update);
+  reduced.addEventListener('change', () => { updateReadingProgress(true); update(); });
   wideLayout.addEventListener('change', resize);
   window.addEventListener('themechange', readPalette);
   document.addEventListener('visibilitychange', update);
   window.addEventListener('pagehide', () => { visible = false; update(); });
   window.addEventListener('pageshow', () => {
     const bounds = wrapper.getBoundingClientRect();
+    updateReadingProgress(true);
     visible = bounds.bottom > 0 && bounds.top < innerHeight; update();
   });
   if ('ResizeObserver' in window) new ResizeObserver(resize).observe(wrapper);

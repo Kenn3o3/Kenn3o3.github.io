@@ -142,7 +142,10 @@ html { scroll-behavior: smooth; background: var(--kw-bg); }
     .record-date { margin-bottom: 1px; }
     strong { margin: 0 0 3px; }
   }
-  .research-interests .academic-section-heading { border-bottom: 0; padding-bottom: 5px; }
+  .research-interests {
+    scroll-margin-top: min(32vh, 320px);
+    .academic-section-heading { border-bottom: 0; padding-bottom: 5px; }
+  }
   .research-atmosphere { position: relative; isolation: isolate; margin-top: 4px; overflow: visible; background: radial-gradient(ellipse farthest-side, var(--kw-surface) 25%, var(--kw-bg) 100%); }
   .research-stars { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .research-figures { --research-figure-opacity: 1; position: absolute; z-index: 0; right: -18px; top: 50%; width: 280px; height: 310px; margin-top: 0; transform: translateY(-50%); visibility: hidden; opacity: 0; transition: opacity .35s ease-out; touch-action: pan-y pinch-zoom; cursor: grab;
@@ -151,9 +154,19 @@ html { scroll-behavior: smooth; background: var(--kw-bg); }
   [data-scene="ready"] .research-figures { visibility: visible; opacity: var(--research-figure-opacity); }
   .research-figures:focus-visible { outline: 1px solid var(--kw-accent); outline-offset: -1px; }
   .is-orbiting .research-figures { cursor: grabbing; }
-  .research-prose { position: relative; max-width: calc(100% - 215px); padding: 21px 20px 23px;
-    p { margin: 11px 0 0; color: var(--kw-copy); font-size: 13px; line-height: 1.75; }
-    p:first-child { margin-top: 0; }
+  .research-prose { --research-gutter: 20px; position: relative; max-width: calc(100% - 215px); padding: 19px var(--research-gutter) 21px;
+    &::after { content: ''; position: absolute; top: var(--research-marker-top, 0); left: calc(var(--research-gutter) - 10px); width: 2px; height: var(--research-marker-height, 0); border-radius: 2px; background: var(--kw-accent); pointer-events: none; }
+  }
+  .research-topic {
+    h3 { margin: 0 0 5px; padding: 0; border: 0; color: var(--kw-ink); color: color-mix(in srgb, var(--kw-ink) var(--topic-focus), var(--kw-muted)); font-size: 13px; line-height: 1.4; font-weight: 600; }
+    p { margin: 0; color: var(--kw-copy); font-size: 13px; line-height: 1.75; }
+    &:first-child { --topic-focus: calc(100% - var(--research-focus, 0%)); }
+    & + .research-topic { --topic-focus: var(--research-focus, 0%); margin-top: 17px; }
+  }
+  .research-atmosphere:not([data-research-progress]) .research-topic:first-child {
+    box-shadow: -2px 0 var(--kw-accent);
+    padding-inline-start: 8px;
+    margin-inline-start: -8px;
   }
   .research-emphasis { color: var(--kw-ink); font-weight: 600; background: linear-gradient(transparent 76%, var(--kw-highlight) 76%); transition: background-color .2s; }
   .research-emphasis:hover { background-color: var(--kw-highlight); }
@@ -203,7 +216,7 @@ html { scroll-behavior: smooth; background: var(--kw-bg); }
 }
 @media (max-width: 1100px) {
   .research-site .research-prose { max-width: none; }
-  .research-site .research-figures { --research-figure-opacity: .25; left: 50%; right: auto; width: min(640px, calc(100% + 40px), 100vw); height: clamp(360px, 100%, 500px); margin-top: 0; transform: translate(-50%, -50%); pointer-events: none; }
+  .research-site .research-figures { --research-figure-opacity: .25; left: 50%; right: auto; top: var(--research-art-center, 50%); width: min(640px, calc(100% + 40px), 100vw); height: clamp(360px, 100%, 500px); margin-top: 0; transform: translate(-50%, -50%); pointer-events: none; }
 }
 @media (max-width: 1000px) {
   .research-site {
@@ -253,7 +266,7 @@ html { scroll-behavior: smooth; background: var(--kw-bg); }
       figcaption { display: none; }
     }
     .experiment-banner .banner-caption { bottom: 7px; left: 9px; font-size: 8px; letter-spacing: .8px; }
-    .research-prose { padding: 21px 15px 23px; }
+    .research-prose { --research-gutter: 15px; }
     .project-card { grid-template-columns: 86px minmax(0,1fr); align-items: start; gap: 7px 13px; padding: 17px 0; }
     .project-thumb { grid-column: 1; grid-row: 1; width: 86px; height: 76px; }
     .project-body { display: contents; }
@@ -283,5 +296,5 @@ html { scroll-behavior: smooth; background: var(--kw-bg); }
 }
 @media print {
   :root, html[data-theme] { @include research-light; color-scheme: light; }
-  .research-site .theme-picker, .research-site .research-stars, .research-site .research-figures { display: none; }
+  .research-site .theme-picker, .research-site .research-stars, .research-site .research-figures, .research-site .research-prose::after { display: none; }
 }
