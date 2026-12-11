@@ -24,9 +24,14 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
   camera.position.set(0, .05, 5);
   camera.lookAt(0, .05, 0);
   const clouds = [], mixers = [], skeletons = new Set();
+  const actors = [], depthPasses = [];
   const pointer = { active: false, strength: 0 };
   const hoverUniforms = { mousePosition: { value: new Vector2() }, mouseRadius: { value: .3 }, pointPush: { value: 0 } };
   const backdrop = { value: 0 };
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  const fusionUniforms = {
+    fusion: { value: 0 }, globeAngle: { value: 0 }, formationMatrix: { value: figures.matrixWorld }
+  };
   let seed = 8217;
   const random = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 4294967296; };
 
@@ -97,7 +102,11 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
   }
 
   function pointMaterial(mesh, kind) {
-    const uniforms = { ...hoverUniforms, backdrop, pointColor: { value: new Color() }, opacity: { value: 1 }, pointSize: { value: 1 }, pixelRatio: { value: renderer.getPixelRatio() } };
+    const uniforms = {
+      ...hoverUniforms, ...fusionUniforms, backdrop,
+      flowDirection: { value: kind === 'human' ? -1 : 1 }, pointColor: { value: new Color() },
+      opacity: { value: 1 }, pointSize: { value: 1 }, pixelRatio: { value: renderer.getPixelRatio() }
+    };
     if (mesh.isSkinnedMesh) {
       const skeleton = mesh.skeleton;
       if (!skeleton.boneTexture) skeleton.computeBoneTexture();
@@ -113,8 +122,19 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
         uniform float mouseRadius;
         uniform float pointPush;
         uniform float backdrop;
+        uniform float fusion;
+        uniform float globeAngle;
+        uniform float flowDirection;
+        uniform mat4 formationMatrix;
+        attribute vec4 globePoint;
         varying float facing;
         varying float edgeFade;
+        varying float merge;
+        varying float globeLight;
+        vec2 turn(vec2 p, float a) {
+          float c = cos(a), s = sin(a);
+          return vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+        }
         #ifdef SKINNED_POINTS
           attribute vec4 skinIndex;
           attribute vec4 skinWeight;
@@ -140,6 +160,26 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
           #endif
           facing = normalize(normalMatrix * n).z;
           vec4 viewPosition = modelViewMatrix * vec4(p + normalize(n) * .0015, 1.0);
+          merge = 0.0;
+          globeLight = 1.0;
+          if (fusion > 0.0) {
+            // A staggered spiral joins the figures to their positions on one sphere.
+            float delay = .22 * fract(dot(globePoint.xyz, vec3(23.7, 13.1, 43.5)));
+            merge = smoothstep(delay, .85 + delay * .65, fusion);
+            vec3 target = globePoint.xyz;
+            target.xz = turn(target.xz, globeAngle);
+            target = mat3(viewMatrix * formationMatrix) * target;
+            float front = normalize(target).z;
+            float rimFade = mix(.44, 1.0, smoothstep(0.0, .46, abs(front)));
+            globeLight = mix(.18, .92, smoothstep(-.48, .68, front)) * globePoint.w * rimFade;
+            vec3 center = (viewMatrix * vec4(0.0, .05, 0.0, 1.0)).xyz;
+            float arc = sin(3.14159265 * merge);
+            vec3 offset = mix(viewPosition.xyz - center, target, merge);
+            offset.xy = turn(offset.xy, flowDirection * arc * (1.12 + delay));
+            offset.xy *= 1.0 + .17 * arc;
+            offset.z += flowDirection * .24 * arc;
+            viewPosition.xyz = center + offset;
+          }
           vec2 away = viewPosition.xy - mousePosition;
           float distance = length(away);
           float influence = pow(1.0 - smoothstep(0.0, mouseRadius, distance), 2.0) * pointPush;
@@ -148,7 +188,7 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
           vec4 projected = projectionMatrix * viewPosition;
           vec2 screen = projected.xy / projected.w;
           float extent = mix(max(abs(screen.x), abs(screen.y)), length(screen * vec2(1.0, .88)), backdrop);
-          float spread = smoothstep(mix(.65, .62, backdrop), 1.0, extent) * mix(1.0, .8, backdrop);
+          float spread = smoothstep(mix(.65, .62, backdrop), 1.0, extent) * mix(1.0, .8, backdrop) * (1.0 - merge);
           vec2 grain = fract(sin(vec2(dot(position, vec3(12.9898, 78.233, 37.719)),
                                       dot(position, vec3(39.3468, 11.135, 83.155)))) * 43758.5453) * 2.0 - 1.0;
           viewPosition.xy += (normalize(screen + vec2(.0001)) * .035 + grain * .09) * spread;
@@ -156,20 +196,24 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
           gl_Position = projectionMatrix * viewPosition;
           vec2 edge = abs(gl_Position.xy / gl_Position.w);
           float fadeExtent = mix(max(edge.x, edge.y), length(edge * vec2(1.0, .88)), backdrop);
-          edgeFade = 1.0 - smoothstep(mix(.72, .45, backdrop), .99, fadeExtent);
-          gl_PointSize = pointSize * pixelRatio;
+          edgeFade = 1.0 - smoothstep(mix(mix(.72, .45, backdrop), .92, merge), .99, fadeExtent);
+          gl_PointSize = pointSize * pixelRatio * (1.0 + .18 * merge + .25 * sin(3.14159265 * merge));
         }`,
       fragmentShader: `
         uniform vec3 pointColor;
         uniform float opacity;
         varying float facing;
         varying float edgeFade;
+        varying float merge;
+        varying float globeLight;
         void main() {
           float radius = length(gl_PointCoord - vec2(.5));
-          if (radius > .5 || facing < -.08 || edgeFade < .01) discard;
+          float surface = facing < -.08 ? 0.0 : .68 + .32 * sqrt(max(facing, 0.0));
+          float shade = mix(surface, globeLight, merge);
+          if (radius > .5 || shade < .01 || edgeFade < .01) discard;
           float edge = 1.0 - smoothstep(.40, .5, radius);
-          float shade = .68 + .32 * sqrt(max(facing, 0.0));
-          gl_FragColor = vec4(pointColor, opacity * edge * shade * edgeFade);
+          vec3 color = pointColor * (1.0 + .18 * merge);
+          gl_FragColor = vec4(color, opacity * edge * shade * edgeFade);
           #include <colorspace_fragment>
         }`
     });
@@ -185,6 +229,8 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
     normalized.add(centered); normalized.scale.setScalar(height / (bounds.max.y - bounds.min.y));
     normalized.position.set(x, -.98, 0); normalized.rotation.y = turn;
     figures.add(normalized); figures.updateMatrixWorld(true);
+    const pointGeometries = [];
+    actors.push({ root: normalized, x, pointGeometries });
     const meshes = [], eligibility = new Map();
     root.traverse(object => {
       if (!object.isMesh) return;
@@ -199,6 +245,7 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
       old.forEach(material => material.dispose());
       // Invisible depth hides far-side points; the visible artwork is entirely dots.
       mesh.material = new MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 3 });
+      depthPasses.push(mesh.material);
       mesh.frustumCulled = false;
       if (!positions.length) continue;
       const geometry = new BufferGeometry();
@@ -210,10 +257,45 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
       }
       const particles = new Points(geometry, pointMaterial(mesh, kind));
       particles.renderOrder = 1; particles.frustumCulled = false; mesh.add(particles);
+      pointGeometries.push(geometry);
     }
     if (gltf.animations.length) {
       const mixer = new AnimationMixer(root);
       mixer.clipAction(gltf.animations[0]).play(); mixers.push(mixer);
+    }
+  }
+
+  function assignGlobePoints() {
+    const sizes = actors.map(actor => actor.pointGeometries.reduce((sum, geometry) => sum + geometry.attributes.position.count, 0));
+    const total = sizes[0] + sizes[1];
+    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+    const targets = actors.map(actor => {
+      const points = [];
+      let index = 0;
+      for (const geometry of actor.pointGeometries) {
+        const count = geometry.attributes.position.count;
+        const values = new Float32Array(count * 4);
+        geometry.setAttribute('globePoint', new Float32BufferAttribute(values, 4));
+        points.push({ attribute: geometry.attributes.globePoint, start: index, end: index + count });
+        index += count;
+      }
+      return { points, index: 0, group: 0 };
+    });
+    // Share one equal-area sequence. Interleave colors in proportion to the point counts.
+    for (let slot = 0; slot < total; slot++) {
+      const side = Math.floor((slot + 1) * sizes[0] / total) > Math.floor(slot * sizes[0] / total) ? 0 : 1;
+      const target = targets[side];
+      if (target.index === target.points[target.group].end) target.group++;
+      const { attribute, start } = target.points[target.group];
+      const band = 1 - 2 * (slot + .5) / total;
+      const latitude = clamp(band + (random() - .5) * .019 * Math.sqrt(1 - band * band), -1, 1);
+      const radial = Math.sqrt(1 - latitude * latitude);
+      const longitude = slot * goldenAngle + (random() - .5) * .023 / Math.max(.12, radial);
+      const drift = random() < .16 ? random() : 0;
+      // Break up the silhouette with a textured shell and a fainter outer halo.
+      const radius = .373 + (random() - .5) * .023 + .07 * drift;
+      attribute.setXYZW(target.index++ - start, radius * radial * Math.cos(longitude), radius * latitude,
+        radius * radial * Math.sin(longitude), 1 - .88 * Math.sqrt(drift));
     }
   }
 
@@ -222,6 +304,7 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
     const [human, robot] = await Promise.all([loader.loadAsync(wrapper.dataset.humanModel), loader.loadAsync(wrapper.dataset.robotModel)]);
     actor(human, -.51, 1.96, .08, 'human');
     actor(robot, .53, 1.80, -.1, 'robot');
+    assignGlobePoints();
     if (context.isContextLost()) throw new Error('WebGL context lost while loading');
   } catch (error) {
     scene.traverse(object => {
@@ -233,25 +316,51 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
 
   const initial = { yaw: -.3, pitch: -.04 };
   let { yaw, pitch } = initial;
-  let zoom = 1;
+  const minZoom = .75, maxZoom = 2.8;
+  let zoom = 1, displayedZoom = 1;
   let drag = null, lost = false;
   let lastTime = 0, lastReduced = isReduced();
   const degrees = radians => Math.round(radians * 180 / Math.PI);
   const wrap = value => ((value + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
-  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  function ease(start, end, value) {
+    const x = clamp((value - start) / (end - start), 0, 1);
+    return x * x * (3 - 2 * x);
+  }
+
+  function frameZoom(delta, time, reduced) {
+    const desired = interactive.matches ? zoom : 1;
+    displayedZoom = reduced || !interactive.matches || Math.abs(desired - displayedZoom) < .002
+      ? desired : displayedZoom + (desired - displayedZoom) * (1 - Math.exp(-delta * 15));
+    const approach = ease(1, 1.90, displayedZoom);
+    const fusion = clamp((displayedZoom - 1.32) / (maxZoom - 1.32), 0, 1);
+    for (const actor of actors) actor.root.position.x = actor.x * (1 - .82 * approach);
+    for (const depth of depthPasses) depth.visible = fusion === 0;
+    fusionUniforms.fusion.value = fusion;
+    fusionUniforms.globeAngle.value = time * .00019;
+    // Keep the approaching figures in frame, then give the sphere room to grow.
+    const opticalZoom = displayedZoom <= 1 ? displayedZoom
+      : 1 + .34 * ease(1, 1.65, displayedZoom) + 1.46 * ease(1.48, maxZoom, displayedZoom);
+    if (camera.zoom !== opticalZoom) {
+      camera.zoom = opticalZoom;
+      camera.updateProjectionMatrix();
+      updateRadius();
+    }
+  }
 
   function announce() {
     host.dataset.yaw = String(degrees(yaw)); host.dataset.pitch = String(degrees(pitch));
     host.dataset.zoom = zoom.toFixed(3);
     if (interactive.matches && !lost) {
       host.setAttribute('aria-valuenow', String(degrees(yaw)));
-      host.setAttribute('aria-valuetext', `${degrees(yaw)} degrees rotation, ${degrees(pitch)} degrees tilt, ${Math.round(zoom * 100)} percent zoom`);
+      const shape = zoom >= 2.65 ? ', merged sphere' : zoom > 1.32 ? ', converging particles' : '';
+      host.setAttribute('aria-valuetext', `${degrees(yaw)} degrees rotation, ${degrees(pitch)} degrees tilt, ${Math.round(zoom * 100)} percent zoom${shape}`);
     }
   }
   function render(time = lastTime, reduced = lastReduced) {
     if (lost) return;
     const delta = Math.min(Math.max((time - lastTime) / 1000, 0), .08);
     lastTime = time; lastReduced = reduced;
+    frameZoom(delta, reduced ? 0 : time, reduced);
     const target = pointer.active && !drag ? 1 : 0;
     pointer.strength = reduced ? target : pointer.strength + (target - pointer.strength) * (1 - Math.exp(-delta * 16));
     if (!target && pointer.strength < .002) pointer.strength = 0;
@@ -282,7 +391,7 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
     host.tabIndex = enabled ? 0 : -1;
     if (enabled) {
       host.removeAttribute('aria-hidden'); host.setAttribute('role', 'slider');
-      host.setAttribute('aria-label', 'Human and robot point clouds. Drag to rotate, scroll to zoom. Arrow keys rotate, plus and minus zoom, Home resets.');
+      host.setAttribute('aria-label', 'Human and robot point clouds. Zoom in to merge them into a sphere. Drag or use arrow keys to rotate, scroll or use plus and minus to zoom, Home resets.');
       host.setAttribute('aria-valuemin', '-180'); host.setAttribute('aria-valuemax', '180');
       announce();
     } else {
@@ -293,11 +402,11 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
   }
   function updateRadius() {
     const width = host.getBoundingClientRect().width;
-    hoverUniforms.mouseRadius.value = clamp(width * .065, 14, 24) * (camera.right - camera.left) / (width * zoom);
+    hoverUniforms.mouseRadius.value = clamp(width * .065, 14, 24) * (camera.right - camera.left) / (width * camera.zoom);
   }
   function setZoom(value) {
-    zoom = clamp(value, .75, 2.8); camera.zoom = zoom;
-    camera.updateProjectionMatrix(); updateRadius(); clearPointer(true); announce(); requestRender();
+    zoom = clamp(value, minZoom, maxZoom);
+    clearPointer(true); announce(); requestRender();
   }
   function clearPointer(immediate = false) {
     pointer.active = false;
@@ -317,7 +426,7 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
     drag = null; wrapper.classList.remove('is-orbiting');
     if (previous?.element.hasPointerCapture(previous.id)) previous.element.releasePointerCapture(previous.id);
   }
-  function resetView() { cancelDrag(); ({ yaw, pitch } = initial); setZoom(1); }
+  function resetView() { cancelDrag(); ({ yaw, pitch } = initial); displayedZoom = 1; setZoom(1); }
   function pointerDown(event) {
     if (event.button !== 0 || !event.isPrimary || lost) return;
     clearPointer(true);
@@ -348,8 +457,8 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced }) 
     if (drag || event.buttons || event.pointerType === 'touch' || lost) return;
     const box = host.getBoundingClientRect();
     hoverUniforms.mousePosition.value.set(
-      (camera.left + (event.clientX - box.left) / box.width * (camera.right - camera.left)) / zoom,
-      (camera.top - (event.clientY - box.top) / box.height * (camera.top - camera.bottom)) / zoom
+      (camera.left + (event.clientX - box.left) / box.width * (camera.right - camera.left)) / camera.zoom,
+      (camera.top - (event.clientY - box.top) / box.height * (camera.top - camera.bottom)) / camera.zoom
     );
     pointer.active = true; requestRender();
   });

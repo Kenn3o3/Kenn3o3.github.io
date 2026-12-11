@@ -894,6 +894,35 @@ async function checkSceneDirectInteraction(browser, origin, expectedParagraphs) 
         }, { baseline, restored }), 'Leaving the artwork should restore the exact frozen point-cloud pose');
         report.sceneView.repulsion.push({ side, changedPixels: changed, restored: true });
       }
+      // Inspect the real point colors and the thin, fading halo at maximum zoom.
+      for (let step = 0; step < 6; step++) await page.keyboard.press('+');
+      const globe = await captureScenePixels(page, () => page.evaluate(() => window.dispatchEvent(new CustomEvent('themechange'))));
+      const globeStats = await page.evaluate(globe => {
+        const { width, height, pixels } = window.__waveProbe.frames[globe];
+        const quadrants = Array.from({ length: 4 }, () => ({ blue: 0, white: 0 }));
+        let coreOpacity = 0, haloOpacity = 0, core = 0, halo = 0;
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+          const index = (y * width + x) * 4, alpha = pixels[index + 3];
+          if (alpha < 8) continue;
+          const radius = Math.hypot(x + .5 - width / 2, y + .5 - height / 2) / width;
+          if (radius < .35) {
+            const sector = quadrants[Number(x >= width / 2) + 2 * Number(y >= height / 2)];
+            if (pixels[index + 2] - pixels[index] > alpha * .18) sector.blue++;
+            else sector.white++;
+            core++; coreOpacity += alpha;
+          } else if (radius > .43) { halo++; haloOpacity += alpha; }
+        }
+        return { quadrants, core, halo, brighterCore: coreOpacity / core > haloOpacity / halo };
+      }, globe);
+      assert.ok(globeStats.quadrants.every(sector => sector.blue > 15 && sector.white > 15), 'The merged sphere must interleave white and blue particles in every quadrant');
+      assert.ok(globeStats.halo > 8 && globeStats.halo < globeStats.core / 4 && globeStats.brighterCore, 'The globe must have a sparse, softer exterior halo');
+      await page.$('.research-figures').then(element => element.screenshot({ path: path.join(output, 'scene-globe.png') }));
+      const separated = await captureScenePixels(page, () => page.keyboard.press('Home'));
+      assert.ok(await page.evaluate(({ baseline, separated }) => {
+        const frames = window.__waveProbe.frames;
+        return frames[baseline].pixels.every((value, index) => value === frames[separated].pixels[index]);
+      }, { baseline, separated }), 'Home must restore the separated figures exactly');
+      report.sceneView.globe = globeStats;
       report.sceneView.zoomBounds = [.75, 2.8];
       report.sceneView.wheelScoped = true;
       report.sceneView.keyboardReset = true;
