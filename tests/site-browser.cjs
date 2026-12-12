@@ -485,11 +485,14 @@ async function checkWavingScene(browser, origin) {
     const motion = await page.evaluate(({ ticks, quarterTicks, seams }) => {
       const frames = window.__waveProbe.frames;
       const at = tick => frames[ticks.indexOf(tick)];
+      // Brightness varies even on stationary joints. Count movement into and
+      // out of transparent pixels instead of treating every glint as a wave.
+      const moved = (a, b, i) => (!a[i] && b[i] > 8) || (!b[i] && a[i] > 8);
       const changed = (a, b, side, armsOnly = false) => {
         let count = 0;
         for (let y = armsOnly ? Math.floor(a.height * .45) : 0; y < a.height; y++) for (let x = side ? a.width / 2 | 0 : 0; x < (side ? a.width : a.width / 2); x++) {
           const index = (y * a.width + x) * 4;
-          if (a.pixels[index] !== b.pixels[index] || a.pixels[index + 1] !== b.pixels[index + 1] || a.pixels[index + 2] !== b.pixels[index + 2] || a.pixels[index + 3] !== b.pixels[index + 3]) count++;
+          if (moved(a.pixels, b.pixels, index + 3)) count++;
         }
         return count;
       };
@@ -505,7 +508,7 @@ async function checkWavingScene(browser, origin) {
         let count = 0;
         for (let y = Math.floor(a.height * y0); y < a.height * y1; y++) for (let x = Math.floor(a.width * x0); x < a.width * x1; x++) {
           const index = (y * a.width + x) * 4;
-          if ([0, 1, 2, 3].some(channel => Math.abs(a.pixels[index + channel] - b.pixels[index + channel]) > 2)) count++;
+          if (moved(a.pixels, b.pixels, index + 3)) count++;
         }
         return count;
       };
@@ -515,21 +518,20 @@ async function checkWavingScene(browser, origin) {
         const centers = frames.map(frame => {
           let xSum = 0, ySum = 0, weight = 0;
           for (let y = 0; y < frame.height * .15; y++) for (let x = Math.floor(frame.width * x0); x < frame.width * x1; x++) {
-            const alpha = frame.pixels[(y * frame.width + x) * 4 + 3];
-            xSum += x * alpha; ySum += y * alpha; weight += alpha;
+            if (!frame.pixels[(y * frame.width + x) * 4 + 3]) continue;
+            xSum += x; ySum += y; weight++;
           }
           return { x: xSum / weight, y: ySum / weight, weight };
         });
         return { painted: centers.every(center => center.weight > 0),
-          maxShiftPixels: Math.max(...centers.map(center => Math.hypot(center.x - centers[0].x, center.y - centers[0].y))),
-          changedPixels: Math.max(...frames.slice(1).map(frame => regionChanges(frames[0], frame, x0, x1, 0, .15))) };
+          maxShiftPixels: Math.max(...centers.map(center => Math.hypot(center.x - centers[0].x, center.y - centers[0].y))) };
       });
       return { frames: frames.length, leftChanged: frames.slice(1).map(frame => changed(frames[0], frame, 0)), rightChanged: frames.slice(1).map(frame => changed(frames[0], frame, 1)), armWindows, wrap, torsoChanges, feet };
     }, { ticks, quarterTicks, seams });
     assert.equal(motion.frames, ticks.length, 'Capture more than two full clip cycles');
     assert.ok(motion.armWindows.every(count => count > 10), 'Both waving arms must visibly move during every 0.75s observation window');
     assert.ok(motion.torsoChanges.every(count => count > 10), 'Both chest regions must visibly move independently of the waving hands');
-    assert.ok(motion.feet.every(foot => foot.painted && foot.maxShiftPixels < .1 && foot.changedPixels <= 4), `Both figures must keep their feet planted throughout the sway: ${JSON.stringify(motion.feet)}`);
+    assert.ok(motion.feet.every(foot => foot.painted && foot.maxShiftPixels < 1.5), `Both figures must keep their feet planted throughout the sway: ${JSON.stringify(motion.feet)}`);
     assert.ok(motion.wrap.every(seam => seam.crossing <= Math.max(seam.before, seam.after) * 2 + 20), 'A loop boundary must not introduce an abrupt visual jump');
     assert.ok(motion.leftChanged.some(count => count > 10) && motion.rightChanged.some(count => count > 10), 'Both human and robot point clouds must visibly articulate at a fixed camera angle');
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'dark' }]);
@@ -727,16 +729,18 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
   await scene.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
   await scene.waitForFunction(before => window.__sceneDraws > before, { polling: 50 }, still);
   await scene.$eval('.research-footer', element => element.scrollIntoView({ block: 'end', behavior: 'instant' }));
-  await scene.waitForSelector('.research-atmosphere[data-motion="paused"]');
-  await settleScene(scene); const paused = await sceneDraws(scene); await settleScene(scene);
-  assert.equal(await sceneDraws(scene), paused, 'Offscreen WebGL rendering must pause');
-  await scene.$eval('.research-atmosphere', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
-  await scene.waitForFunction(before => window.__sceneDraws > before, { polling: 50 }, paused);
+  await scene.waitForSelector('.research-atmosphere[data-motion="twinkling"]');
   const background = await context.newPage();
   await scene.waitForFunction(() => document.hidden && document.querySelector('.research-atmosphere').dataset.motion === 'paused', { polling: 50 });
+  const paused = await sceneDraws(scene);
+  await new Promise(resolve => setTimeout(resolve, 250));
+  assert.equal(await sceneDraws(scene), paused, 'Hidden tabs must stop drawing even while the stars are visible');
   await scene.bringToFront(); await background.close();
+  await scene.waitForFunction(before => window.__sceneDraws > before, { polling: 50 }, paused);
+  await scene.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await scene.waitForSelector('.research-atmosphere[data-motion="running"]');
   await setAppearance(scene, 'light');
-  report.scene.motion = { reducedIdlePaused: true, directInteractionRenders: true, offscreenPaused: true, returnResumes: true, hiddenPaused: true };
+  report.scene.motion = { reducedIdlePaused: true, directInteractionRenders: true, backgroundTwinkles: true, returnResumes: true, hiddenPaused: true };
   report.scene.resources = await Promise.all(responses);
   assert.equal(report.scene.resources.filter(resource => new URL(resource.url).pathname.endsWith('.glb')).length, 2, 'The scene should load exactly two model files');
   assert.equal(new Set(requests).size, requests.length, 'Scrolling and resizing must not download scene resources again');
@@ -791,7 +795,7 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
 
 async function captureScenePixels(page, action) {
   const index = await page.evaluate(() => { window.__waveProbe.requested = true; return window.__waveProbe.frames.length; });
-  await action();
+  if (action) await action();
   await page.waitForFunction(index => window.__waveProbe.frames.length > index, { polling: 50 }, index);
   return index;
 }
@@ -813,28 +817,94 @@ async function checkScrollArtwork(page, width) {
   await page.evaluate(() => { window.__heroCanvas = document.querySelector('.research-figures canvas'); });
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
   const scroll = top => page.evaluate(top => scrollTo({ top, behavior: 'instant' }), top);
-  await scroll(880);
+  // Compare painted radii in CSS pixels across the switch to a fixed canvas.
+  async function radius() {
+    const frame = await captureScenePixels(page);
+    return page.evaluate(index => {
+      const { pixels, width, height } = window.__waveProbe.frames[index];
+      const box = window.__heroCanvas.getBoundingClientRect();
+      let sum = 0, count = 0;
+      for (let i = 0; i < width * height; i++) {
+        if (pixels[4 * i + 3] < 8) continue;
+        sum += ((i % width / width - .5) * box.width) ** 2 + ((Math.floor(i / width) / height - .5) * box.height) ** 2;
+        count++;
+      }
+      return Math.sqrt(sum / count);
+    }, frame);
+  }
+  const handoff = width > 800 ? 76 : 145;
+  await scroll(handoff);
+  await page.waitForSelector('.research-atmosphere[data-research-progress="1.000"] .research-figures:not([data-background])');
+  const globe = await radius();
+  await scroll(handoff + 16);
   await page.waitForSelector('.research-figures[data-background]');
+  const scale = await radius() / globe;
+  assert.ok(Math.abs(scale - 1) < .2, `The sphere must keep its scale as the star trails begin (×${scale})`);
+  await scroll(880);
+  await page.waitForSelector('.research-atmosphere[data-motion="twinkling"]');
   await checkSceneAffordance(page, false);
-  const centered = await page.evaluate(() => {
-    const c = window.__heroCanvas, rect = c.getBoundingClientRect();
-    const diameter = .8 * Math.min(rect.width, rect.height);
-    const top = document.querySelector('.research-header').offsetHeight;
-    return c.isConnected && document.querySelectorAll('canvas').length === 1 &&
-      getComputedStyle(c).pointerEvents === 'none' && getComputedStyle(c).position === 'fixed' &&
-      Math.abs(rect.left + rect.right - innerWidth) < 2 && Math.abs(rect.top + rect.bottom - innerHeight - top) < 2 &&
-      diameter < Math.min(innerWidth, innerHeight - top) && Number(getComputedStyle(c).opacity) <= .15;
+  await settleScene(page);
+  const size = await page.evaluate(() => {
+    const { width, height } = window.__heroCanvas.getBoundingClientRect();
+    return { width, height };
   });
-  assert.ok(centered, 'The complete background globe should stay centered, faint and transparent to clicks');
+  const centered = () => page.evaluate(size => {
+    const c = window.__heroCanvas, rect = c.getBoundingClientRect(), style = getComputedStyle(c);
+    const top = document.querySelector('.research-header').offsetHeight;
+    return c.isConnected && c.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && document.querySelectorAll('canvas').length === 1 &&
+      Math.abs(rect.width - size.width) < 1 && Math.abs(rect.height - size.height) < 1 &&
+      style.pointerEvents === 'none' && style.position === 'fixed' &&
+      Math.abs(rect.left + rect.right - innerWidth) < 2 && Math.abs(rect.top + rect.bottom - innerHeight - top) < 2;
+  }, size);
   await checkNoOverflow(page, width, 'Particle background');
-  await settleScene(page);
-  const draws = () => page.evaluate(() => window.__waveProbe.points);
-  const idle = await draws();
-  await settleScene(page);
-  assert.equal(await draws(), idle, 'The background must stop rendering when scrolling stops');
-  await scroll(1120);
-  await settleScene(page);
-  assert.equal(await draws(), idle, 'Scrolling through the reading area must reuse a single still frame');
+  const first = await captureScenePixels(page);
+  const cadence = await page.evaluate(async () => {
+    const probe = window.__waveProbe;
+    const { colorSurfaces, depthSurfaces } = probe;
+    const start = performance.now(), calls = [];
+    let last = probe.points;
+    do {
+      await new Promise(requestAnimationFrame);
+      if (probe.points !== last) calls.push(probe.points - last);
+      last = probe.points;
+    } while (performance.now() - start < 600);
+    return { calls, ms: performance.now() - start, surfaces: probe.colorSurfaces + probe.depthSurfaces - colorSurfaces - depthSurfaces };
+  });
+  assert.ok(cadence.calls.length >= 2 && cadence.calls.length <= 1 + Math.ceil(cadence.ms * .020), `Idle twinkling should redraw at most 20 times per second: ${JSON.stringify(cadence)}`);
+  assert.ok(!cadence.surfaces && cadence.calls.every(calls => calls === 2), 'Each twinkle frame should consist of two point batches');
+  const idle = await captureScenePixels(page);
+  async function readingFrame(top) {
+    await scroll(top);
+    await settleScene(page);
+    assert.ok(await centered(), 'The original canvas should stay centered and transparent to clicks');
+    return captureScenePixels(page);
+  }
+  const next = await readingFrame(1120);
+  const back = await readingFrame(880);
+  const motion = await page.evaluate((first, idle, next, back) => {
+    const { pixels } = window.__waveProbe.frames[first];
+    const stationary = window.__waveProbe.frames[idle].pixels;
+    let brighter = 0, dimmer = 0;
+    for (let i = 3; i < pixels.length; i += 4) {
+      if (stationary[i] > pixels[i] + 2) brighter++;
+      if (stationary[i] < pixels[i] - 2) dimmer++;
+    }
+    // Compare the shape in coarse cells, independent of the intensity of individual stars.
+    const [a, b, c, d] = [first, idle, next, back].map(index => {
+      const { pixels, width, height } = window.__waveProbe.frames[index];
+      const cells = new Set();
+      for (let i = 0; i < width * height; i++) if (pixels[i * 4 + 3] > 2) {
+        cells.add(Math.floor(i % width * 48 / width) + 48 * Math.floor(Math.floor(i / width) * 48 / height));
+      }
+      return cells;
+    });
+    const drift = cells => 1 - 2 * [...cells].filter(cell => a.has(cell)).length / (a.size + cells.size);
+    return { brighter, dimmer, minCells: Math.min(a.size, b.size, c.size, d.size), idle: drift(b), scrolled: drift(c), reversed: drift(d) };
+  }, first, idle, next, back);
+  const noise = Math.max(motion.idle, motion.reversed);
+  assert.ok(motion.brighter > 30 && motion.dimmer > 30, `Individual stars should brighten and dim independently: ${JSON.stringify(motion)}`);
+  assert.ok(motion.minCells > 16 && noise < .12 && motion.scrolled > noise + .04, `Only scrolling should reshape the visible star trails, and reversing it must restore their outline: ${JSON.stringify(motion)}`);
+  (report.sceneView.twinkle ||= []).push({ width, scale, cadence, motion });
   await scroll(await page.evaluate(() => document.documentElement.scrollHeight));
   await settleScene(page);
   const frame = await captureScenePixels(page, () => page.evaluate(() => window.dispatchEvent(new Event('themechange'))));
@@ -1118,11 +1188,12 @@ async function main() {
       await page.mouse.move(pointer.x, pointer.y);
       await checkResearchProse(page, researchParagraphs);
       if (width === 390) {
+        await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
         await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
         await page.waitForFunction(() => document.querySelector('.research-atmosphere').dataset.motion === 'running');
         await checkResearchProse(page, researchParagraphs);
         await page.$eval('.research-footer', el => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
-        await page.waitForFunction(() => document.querySelector('.research-atmosphere').dataset.motion === 'paused');
+        await page.waitForSelector('.research-atmosphere[data-motion="twinkling"]');
         await page.$eval('.research-atmosphere', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
         await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
         await page.waitForFunction(() => document.querySelector('.research-atmosphere').dataset.motion === 'reduced');

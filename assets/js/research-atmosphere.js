@@ -4,6 +4,7 @@
   if (!wrapper) return;
 
   const host = wrapper.querySelector('.research-figures');
+  const banner = document.querySelector('.experiment-banner');
   const contact = document.querySelector('#contact');
   const signature = contact.querySelector('.signature-slot');
   const header = document.querySelector('.research-header');
@@ -12,9 +13,9 @@
   sceneURL.search = sourceURL.search;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const stacked = matchMedia('(max-width: 800px)');
-  const ambientInterval = 1000 / 30;
+  const greetingInterval = 1000 / 30, twinkleInterval = 1000 / 15;
   let scene, canvas, visible = false, dirty = false, placed = false;
-  let layout, distance = 0;
+  let layout, position = 0, poseDirty = true;
   let frame = 0, previousTime = 0, nextAmbient = 0, clock = 0;
   let start = 0, span = 0, target = 0, progress = 0;
 
@@ -51,6 +52,7 @@
   function measure() {
     const box = wrapper.getBoundingClientRect();
     const art = host.getBoundingClientRect();
+    const strip = banner.getBoundingClientRect();
     const mark = signature.getBoundingClientRect();
     const headerHeight = header.offsetHeight;
     const width = document.documentElement.clientWidth;
@@ -64,31 +66,34 @@
     // the end of the page. Finish the morph there and let it move with Contact.
     const landing = Math.min(bottom, markY - centerY);
     const diameter = Math.min(art.width, art.height) * .8;
+    const size = Math.min(700, width * .82, Math.max(1, innerHeight - headerHeight) * .84);
+    const enterSpan = Math.min(compact ? 345 : 510, landing * .38);
+    const unfoldSpan = enterSpan * .5;
     layout = {
-      width: art.width, height: art.height, bottom, compact, centerY, markY, landing,
-      enterSpan: Math.min(compact ? 345 : 510, landing * .38),
+      width: Math.ceil(Math.max(strip.width, size * 1.18, art.width)),
+      height: Math.ceil(Math.max(art.height, size * 1.18)),
+      bottom, compact, centerY, markY, landing, enterSpan, unfoldSpan,
       exitSpan: Math.min(compact ? 315 : 470, landing * .36, innerHeight * .53),
       startY: scrollY + art.top + art.height / 2 - start - span,
-      scale: Math.min(700, width * .82, Math.max(1, innerHeight - headerHeight) * .84) / diameter,
+      stripY: scrollY + strip.top - start - span,
+      waveScale: .92 * strip.width / diameter,
+      loopScale: size / diameter,
       finalScale: mark.width / diameter
     };
+    poseDirty = true;
     readScroll();
     if (placed) requestRender();
   }
 
   function readScroll() {
-    const value = unit((scrollY - start) / span);
-    const { bottom, landing, enterSpan, exitSpan } = layout;
-    let offset = reduced.matches ? 0 : Math.min(bottom, Math.max(0, scrollY - start - span));
-    // The sphere holds one pose throughout the reading area, including during scroll.
-    if (offset >= enterSpan && offset <= landing - exitSpan) offset = enterSpan;
-    if (target === value && distance === offset) return;
-    target = value;
-    distance = offset;
+    const next = Math.min(span + (reduced.matches ? 0 : layout.bottom), Math.max(0, scrollY - start));
+    if (next === target) return;
+    target = next;
     requestRender();
   }
 
   function placeCanvas() {
+    const distance = Math.max(0, position - span);
     if (!distance) {
       if (placed) {
         canvas.removeAttribute('style');
@@ -97,38 +102,48 @@
       }
       return;
     }
-    const { width, height, compact, landing, enterSpan, exitSpan, startY, centerY, scale, markY, finalScale } = layout;
-    const enter = smooth(distance / enterSpan);
+    const { width, height, compact, landing, enterSpan, unfoldSpan, exitSpan,
+      startY, stripY, centerY, markY, waveScale, loopScale, finalScale } = layout;
+    // Unroll across the top of the footage. The strip then passes in front
+    // of the trails as they turn into a pair of loops in the reading area.
+    const unfold = unit(distance / unfoldSpan);
+    const fold = smooth((distance - .38 * enterSpan) / (.85 * enterSpan));
+    const travel = (distance - .8 * enterSpan) / (landing - .7 * (exitSpan + enterSpan));
     const finish = smooth(1 - (landing - distance) / exitSpan);
-    // Stay on the masthead axis. Land in the reserved space above Contact,
-    // then scroll together with the signature so it never crosses the links.
-    const cy = mix(mix(startY, centerY, enter), markY - distance, smooth(finish * 1.8));
-    const size = mix(mix(1, scale, enter), finalScale, smooth(finish * 1.33));
-    const fade = smooth(enter * 2.3);
-    const ink = mix(1, compact ? .08 : .13, fade);
-    scene.setBackground(true, finish, fade * (1 - finish));
+    const waveY = stripY - unfoldSpan - (compact ? 52 : 62) + (1 - unfold) * unfoldSpan * .76;
+    const pathY = mix(mix(startY, waveY, smooth(unfold)), centerY, fold);
+    const cy = mix(pathY, markY - distance, smooth(finish * 1.8));
+    const scale = mix(loopScale, finalScale, smooth(finish * 1.33));
+    scene.setBackground({ width, height, unfold, fold, travel, finish, scale, finalScale, waveScale });
     canvas.style.width = width + 'px';
     canvas.style.height = height + 'px';
-    canvas.style.transform = `translate3d(-50%, ${cy - height / 2}px, 0) scale(${size})`;
+    canvas.style.transform = `translate3d(-50%, ${Math.round(cy - height / 2)}px, 0)`;
+    const ink = mix(1, compact ? .29 : .37, smooth(unfold * 1.36));
     canvas.style.opacity = mix(ink, .94, smooth((finish - .42) / .54));
     placed = true;
   }
 
-  function setProgress(value) {
-    progress = value;
-    wrapper.dataset.researchProgress = value.toFixed(3);
-    scene?.setProgress(value);
+  function setPosition(next, force = false) {
+    position = next;
+    const value = unit(next / span);
+    if (force || progress !== value) {
+      progress = value;
+      wrapper.dataset.researchProgress = value.toFixed(3);
+      scene.setProgress(value);
+    }
+    poseDirty = true;
+    if (force || placed !== (position > span)) updateMotion();
   }
 
   function seekProgress(value) {
     const top = value <= 0 ? 0 : Math.ceil(start + Math.min(value, 1) * span);
     window.scrollTo({ top, behavior: 'instant' });
     readScroll();
-    setProgress(target);
+    setPosition(target, true);
   }
 
   function active() {
-    return !document.hidden && wrapper.dataset.scene === 'ready' && (visible || distance > 0 || placed);
+    return !document.hidden && wrapper.dataset.scene === 'ready' && (visible || target > span || placed);
   }
   function schedule() {
     if (!frame && active()) frame = requestAnimationFrame(tick);
@@ -139,12 +154,15 @@
   }
   function paint() {
     dirty = false;
-    placeCanvas();
+    if (poseDirty) {
+      placeCanvas();
+      poseDirty = false;
+    }
     scene.render(reduced.matches ? 0 : clock, reduced.matches);
   }
 
-  // Only the greeting needs an idle loop. Background motion is driven
-  // by native scroll events and stops completely while the reader is still.
+  // Scrolling updates the pose at display speed. At rest only brightness
+  // and glint size change in the background, at half the greeting rate.
   function tick(now) {
     frame = 0;
     if (!active()) return;
@@ -155,31 +173,39 @@
     }
     const delta = previousTime ? Math.min(now - previousTime, 80) : 0;
     previousTime = now;
-    if (progress !== target) {
-      // Keep the merge visible even when a mouse wheel crosses it in one event.
-      const step = reduced.matches || distance > 360 ? 1 : delta / 480;
-      setProgress(progress < target ? Math.min(progress + step, target) : Math.max(progress - step, target));
+    if (position !== target) {
+      // Ease large wheel ticks through the merge and the unfolding as one
+      // sequence. Native scroll controls the rest, including deep links.
+      const gap = target - position;
+      const ease = !reduced.matches && Math.max(position, target) < span + layout.enterSpan;
+      const step = Math.max(delta * span / 210, Math.abs(gap) * (1 - Math.exp(-delta / 78)));
+      setPosition(ease && step < Math.abs(gap) ? position + Math.sign(gap) * step : target);
       dirty = true;
     }
-    const ambient = !reduced.matches && !distance && visible;
+    const ambient = !reduced.matches && (position > span || visible);
     if (ambient) {
       clock += delta;
       if (now + .5 >= nextAmbient) {
+        const ambientInterval = position > span ? twinkleInterval : greetingInterval;
         nextAmbient = (Math.floor((now + .5) / ambientInterval) + 1) * ambientInterval;
         dirty = true;
       }
     }
     if (dirty) paint();
-    if (ambient || progress !== target) schedule();
+    if (ambient || position !== target) schedule();
     else previousTime = 0;
   }
 
+  function updateMotion() {
+    wrapper.dataset.motion = document.hidden ? 'paused' : reduced.matches ? 'reduced'
+      : position > span ? 'twinkling' : visible ? 'running' : 'paused';
+  }
   function update() {
     cancelAnimationFrame(frame); frame = 0; previousTime = 0;
-    wrapper.dataset.motion = document.hidden ? 'paused' : reduced.matches ? 'reduced' : visible ? 'running' : 'paused';
     measure();
+    updateMotion();
     if (!active()) { scene?.cancelDrag(); return; }
-    setProgress(target);
+    setPosition(target, true);
     requestRender();
   }
 

@@ -18,8 +18,8 @@ repository               : "Kenn3o3/Kenn3o3.github.io"
 
 # Bump only the affected group when publishing new assets.
 research_versions:
-  styles: 5
-  scripts: 4
+  styles: 6
+  scripts: 5
   models: 1
 
 # Site Author - The following control what appear as part of the author content on the side bar.

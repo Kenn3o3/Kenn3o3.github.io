@@ -46,7 +46,8 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const fusionUniforms = {
     fusion: { value: 0 }, globeAngle: { value: 0 }, formationMatrix: { value: figures.matrixWorld },
-    initials: { value: 0 }, veil: { value: 0 }
+    initials: { value: 0 }, unfold: { value: 0 }, fold: { value: 0 }, travel: { value: 0 },
+    starTime: { value: 0 }, scales: { value: new Vector3(1, 1, 1) }, viewportRatio: { value: new Vector2(1, 1) }
   };
   const random = sequence(surfaces.globeSeed);
 
@@ -101,9 +102,10 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
     return geometry;
   }
 
-  function pointMaterial(mesh, kind) {
+  function pointMaterial(mesh, kind, count = 0) {
     const uniforms = {
       ...hoverUniforms, ...fusionUniforms, backdrop,
+      strandCount: { value: kind === 'human' ? 3 : 4 }, pointCount: { value: count },
       flowDirection: { value: kind === 'human' ? -1 : 1 }, pointColor: { value: new Color() },
       opacity: { value: 1 }, pointSize: { value: 1 }, pixelRatio: { value: renderer.getPixelRatio() }
     };
@@ -125,7 +127,14 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
         uniform float fusion;
         uniform float globeAngle;
         uniform float initials;
-        uniform float veil;
+        uniform float unfold;
+        uniform float fold;
+        uniform float starTime;
+        uniform vec3 scales;
+        uniform vec2 viewportRatio;
+        uniform float travel;
+        uniform float strandCount;
+        uniform float pointCount;
         uniform float flowDirection;
         uniform mat4 formationMatrix;
         attribute vec4 globePoint;
@@ -133,9 +142,27 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
         varying float edgeFade;
         varying float merge;
         varying float globeLight;
+        varying float sparkle;
         vec2 turn(vec2 p, float a) {
           float c = cos(a), s = sin(a);
           return vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+        }
+        // Keep each star at the same location along its strand. Gather inside
+        // the sphere first, then open the arcs sideways and fold them in depth.
+        vec3 ribbon() {
+          float index = float(gl_VertexID) * strandCount / pointCount;
+          float u = 6.2831853 * fract(index);
+          float v = flowDirection * (.14 + .86 * floor(index) / (strandCount - 1.0));
+          float phase = 3.14159265 * travel;
+          float open = smoothstep(.32, 1.0, unfold);
+          float x = mix(.235 + .048 * v, .373 * scales.x, open) * cos(u);
+          float y = (.16 * (1.0 - open) * flowDirection + .045 * v) * sin(u) - .084 * open * sin(2.0 * u);
+          vec3 wave = vec3(x, y, .19 * sin(u));
+          vec2 width = turn(vec2(.074 * v, 0.0), 2.0 * u - 2.0 * phase);
+          vec3 p = vec3((.30 + width.x) * vec2(cos(u), sin(u)), .165 * sin(2.0 * u) + width.y);
+          p.yz = turn(p.yz, 1.5707963 + phase);
+          p.xy = turn(p.xy, .55 * sin(2.0 * phase) - .18);
+          return mix(wave, p * scales.y, fold);
         }
         #ifdef SKINNED_POINTS
           attribute vec4 skinIndex;
@@ -152,6 +179,12 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
           }
         #endif
         void main() {
+          bool trailStar = gl_VertexID % (backdrop > .5 ? 16 : 9) == 0;
+          if (!trailStar && unfold >= .55 && initials == 0.0) {
+            gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
+            gl_PointSize = 1.0;
+            return;
+          }
           vec4 viewPosition = vec4(0.0, 0.0, 0.0, 1.0);
           facing = 1.0;
           if (fusion < 1.0) {
@@ -167,10 +200,14 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
             viewPosition = modelViewMatrix * vec4(p + normalize(n) * .0015, 1.0);
           }
           merge = 0.0;
+          float filament = 0.0;
+          float seed = fract(dot(globePoint.xyz, vec3(23.7, 13.1, 43.5)));
+          float pulse = .5 + .5 * sin(starTime * (1.5 + 1.9 * seed) + 6.2831853 * fract(73.43 * seed));
+          sparkle = pow(pulse, 8.0);
           globeLight = 1.0;
           if (fusion > 0.0) {
             // A staggered spiral joins the figures to their positions on one sphere.
-            float delay = .22 * fract(dot(globePoint.xyz, vec3(23.7, 13.1, 43.5)));
+            float delay = .22 * seed;
             merge = smoothstep(delay, .85 + delay * .65, fusion);
             vec3 target = globePoint.xyz;
             target.xz = turn(target.xz, globeAngle);
@@ -178,8 +215,18 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
             float front = normalize(target).z;
             float rimFade = mix(.44, 1.0, smoothstep(0.0, .46, abs(front)));
             globeLight = mix(.18, .92, smoothstep(-.48, .68, front)) * globePoint.w * rimFade;
-            // Let the quiet outline carry the shape, keeping the center clear for type.
-            globeLight *= mix(1.0, .29 + .71 * (1.0 - smoothstep(.08, .8, abs(front))), veil);
+            if (seed > mix(.58, .34, backdrop)) globeLight *= 1.0 - merge;
+            if (unfold > 0.0 && pointCount > 0.0) {
+              target *= 1.0 - .46 * unfold;
+              if (trailStar) {
+                vec3 band = ribbon();
+                filament = smoothstep(0.0, .42, unfold);
+                target = mix(target, band, filament);
+                globeLight = mix(globeLight, .48 + .5 * smoothstep(-.4, .4, band.z), filament);
+              } else {
+                globeLight *= 1.0 - smoothstep(0.0, .55, unfold);
+              }
+            }
             vec3 center = (viewMatrix * vec4(0.0, .05, 0.0, 1.0)).xyz;
             float arc = sin(3.14159265 * merge);
             vec3 offset = mix(viewPosition.xyz - center, target, merge);
@@ -188,11 +235,12 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
             offset.z += flowDirection * .24 * arc;
             // The two batched clouds store the final letter positions in local space.
             if (initials > 0.0) {
-              float t = smoothstep(delay, .78 + delay, initials);
+              float t = smoothstep(2.5 * delay, .45 + 2.5 * delay, initials);
+              filament *= 1.0 - t;
               float sweep = sin(3.14159265 * t);
               offset.xy = turn(offset.xy, flowDirection * sweep * .85);
-              offset.xy = mix(offset.xy, position.xy, t);
-              globeLight = mix(globeLight, .36 + .62 * position.z, t);
+              offset.xy = mix(offset.xy, position.xy * scales.z, t);
+              globeLight = mix(globeLight, .36 + .62 * position.z, smoothstep(.9, 1.0, t));
             }
             viewPosition.xyz = center + offset;
           }
@@ -210,10 +258,12 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
           viewPosition.xy += (normalize(screen + vec2(.0001)) * .035 + grain * .09) * spread;
           viewPosition.z += spread * .08;
           gl_Position = projectionMatrix * viewPosition;
+          gl_Position.xy *= viewportRatio;
           vec2 edge = abs(gl_Position.xy / gl_Position.w);
           float fadeExtent = mix(max(edge.x, edge.y), length(edge * vec2(1.0, .88)), backdrop);
           edgeFade = 1.0 - smoothstep(mix(mix(.72, .45, backdrop), .92, merge), .99, fadeExtent);
-          gl_PointSize = pointSize * pixelRatio * (1.0 + .18 * merge + .25 * sin(3.14159265 * merge) - .23 * initials - .4 * veil);
+          float size = pointSize * mix(1.85 + .93 * step(.91, seed), 2.0 + 1.44 * sparkle - .48 * initials, merge);
+          gl_PointSize = pixelRatio * mix(size, 3.2 + 5.8 * sparkle, filament);
         }`,
       fragmentShader: `
         uniform vec3 pointColor;
@@ -222,14 +272,17 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
         varying float edgeFade;
         varying float merge;
         varying float globeLight;
+        varying float sparkle;
         void main() {
-          float radius = length(gl_PointCoord - vec2(.5));
           float surface = facing < -.08 ? 0.0 : .68 + .32 * sqrt(max(facing, 0.0));
           float shade = mix(surface, globeLight, merge);
-          if (radius > .5 || shade < .01 || edgeFade < .01) discard;
-          float edge = 1.0 - smoothstep(.40, .5, radius);
-          vec3 color = pointColor * (1.0 + .18 * merge);
-          gl_FragColor = vec4(color, opacity * edge * shade * edgeFade);
+          if (shade < .01 || edgeFade < .01) discard;
+          // Four tapered rays with a solid core and only a narrow antialiased edge.
+          vec2 p = abs(2.0 * gl_PointCoord - 1.0);
+          float d = p.x + p.y + 3.8 * p.x * p.y;
+          float edge = 1.0 - smoothstep(.84, 1.16, d);
+          vec3 color = pointColor * (1.0 + .48 * sparkle);
+          gl_FragColor = vec4(color, opacity * edge * shade * edgeFade * (.57 + .78 * sparkle));
           #include <colorspace_fragment>
         }`
     });
@@ -314,7 +367,7 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
       }
       geometry.setAttribute('globePoint', globe);
       geometry.setAttribute('position', letters);
-      const batch = new Points(geometry, pointMaterial({}, side ? 'robot' : 'human'));
+      const batch = new Points(geometry, pointMaterial({}, side ? 'robot' : 'human', letters.count));
       batch.frustumCulled = false;
       sphere.add(batch);
     }
@@ -343,7 +396,7 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
 
   const initial = { yaw: -.3, pitch: -.04 };
   let { yaw, pitch } = initial;
-  let progress = 0, background = false;
+  let progress = 0, background = false, frameWidth = 0, frameHeight = 0;
   let drag = null, lost = false;
   let lastTime = 0, viewWidth = 0, viewHeight = 0;
   const degrees = radians => Math.round(radians * 180 / Math.PI);
@@ -384,7 +437,9 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
     if (lost) return;
     const delta = Math.min(Math.max((time - lastTime) / 1000, 0), .08);
     lastTime = time;
-    fusionUniforms.globeAngle.value = time * .00019;
+    fusionUniforms.starTime.value = time / 1000;
+    if (reduced) fusionUniforms.globeAngle.value = 0;
+    else if (!background) fusionUniforms.globeAngle.value += delta * .19;
     const target = pointer.active && !drag ? 1 : 0;
     pointer.strength = reduced ? target : pointer.strength + (target - pointer.strength) * (1 - Math.exp(-delta * 16));
     if (!target && pointer.strength < .002) pointer.strength = 0;
@@ -398,11 +453,13 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
     renderer.render(scene, camera);
     if (!canvas.dataset.ready) canvas.dataset.ready = 'true';
   }
-  // Oversample the enlarged globe on low-density screens. Change the buffer
-  // once at handoff, never per pixel of scrolling.
-  const density = () => background ? 2 : Math.min(devicePixelRatio || 1, 4);
+  // Keep the hero's projection in CSS pixels on the wider background canvas.
+  // Allocate the new buffer once per handoff, never scale the canvas with CSS.
+  const density = () => Math.min(devicePixelRatio || 1, background ? 2 : 4);
   function sizeBuffer(ratio) {
-    renderer.setDrawingBufferSize(viewWidth, viewHeight, ratio);
+    const width = frameWidth || viewWidth, height = frameHeight || viewHeight;
+    renderer.setDrawingBufferSize(width, height, ratio);
+    fusionUniforms.viewportRatio.value.set(viewWidth / width, viewHeight / height);
     for (const { material } of clouds) {
       material.uniforms.pixelRatio.value = ratio;
       material.uniforms.pointSize.value = interactive.matches ? 1.62 : 1.13;
@@ -444,13 +501,19 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
     clearPointer(true);
     updateFraming(); announce();
   }
-  function setBackground(enabled, initials = 0, fade = 0) {
-    fusionUniforms.initials.value = initials;
-    fusionUniforms.veil.value = fade;
-    if (background === enabled) return;
-    background = enabled;
-    if (density() !== renderer.getPixelRatio()) sizeBuffer(density());
-    host.toggleAttribute('data-background', enabled);
+  function setBackground(pose) {
+    const { width = 0, height = 0, finish = 0, unfold = 0, fold = 0, travel = 0,
+      waveScale = 1, scale = 1, finalScale = 1 } = pose;
+    fusionUniforms.initials.value = finish;
+    fusionUniforms.unfold.value = unfold;
+    fusionUniforms.fold.value = fold;
+    fusionUniforms.travel.value = travel;
+    fusionUniforms.scales.value.set(waveScale, scale, finalScale);
+    if (frameWidth === width && frameHeight === height) return;
+    frameWidth = width; frameHeight = height;
+    background = Boolean(pose);
+    sizeBuffer(density());
+    host.toggleAttribute('data-background', background);
     updateAccess();
   }
   function clearPointer(immediate = false) {

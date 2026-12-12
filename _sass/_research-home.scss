@@ -36,7 +36,7 @@
     opacity: .2; mask-image: radial-gradient(ellipse, rgba(0,0,0,.35) 17%, black 68%, transparent);
   }
   .kw-mark { position: absolute; inset: 0; margin: auto; width: 36%; opacity: .6; }
-  &[data-scene="ready"] .kw-mark { visibility: hidden; }
+  &[data-scene="ready"]::before, &[data-scene="ready"] .kw-mark { visibility: hidden; }
   &[data-scene="ready"] .research-figures { visibility: visible; opacity: 1; }
   &.is-orbiting .research-figures { cursor: grabbing; }
 }
@@ -71,6 +71,10 @@
 }
 .academic-columns {
   display: grid; grid-template-columns: minmax(0, 2.5fr) minmax(0, 1fr); gap: 6%; align-items: start; margin-top: 46px;
+}
+// Clear the fine background strokes immediately around the letterforms.
+.profile-role, .profile-links, .banner-caption, .academic-columns, .experience-section {
+  text-shadow: 0 0 2px var(--bg), 0 0 4px var(--bg);
 }
 .academic-section-heading, .academic-sidebar h2 {
   display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
