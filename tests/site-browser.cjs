@@ -373,6 +373,26 @@ async function installScenePixelProbe(page) {
   });
 }
 
+// Export the WebGL buffers we already measured. An element screenshot can
+// alter the viewport and trigger pointerleave before the probe is armed.
+async function saveSceneFrames(page, indices, prefix) {
+  const captures = await page.evaluate(indices => indices.map(index => window.__waveProbe.frames[index]).map(frame => {
+    const raw = document.createElement('canvas'); raw.width = frame.width; raw.height = frame.height;
+    const pixels = new Uint8ClampedArray(frame.pixels.length);
+    for (let y = 0; y < frame.height; y++) pixels.set(frame.pixels.subarray(y * frame.width * 4, (y + 1) * frame.width * 4), (frame.height - 1 - y) * frame.width * 4);
+    // ImageData expects straight alpha; WebGL's default buffer is premultiplied.
+    if (frame.premultiplied) for (let index = 0; index < pixels.length; index += 4) {
+      const alpha = pixels[index + 3];
+      if (alpha) for (let channel = 0; channel < 3; channel++) pixels[index + channel] = pixels[index + channel] * 255 / alpha;
+    }
+    raw.getContext('2d').putImageData(new ImageData(pixels, frame.width, frame.height), 0, 0);
+    const composite = document.createElement('canvas'); composite.width = frame.width; composite.height = frame.height;
+    const context = composite.getContext('2d'); context.fillStyle = '#0d1619'; context.fillRect(0, 0, frame.width, frame.height); context.drawImage(raw, 0, 0);
+    return composite.toDataURL('image/png').split(',')[1];
+  }), indices);
+  await Promise.all(captures.map((capture, index) => fs.writeFile(path.join(output, `${prefix}-${index}.png`), Buffer.from(capture, 'base64'))));
+}
+
 async function checkWavingScene(browser, origin) {
   const assets = await Promise.all(['human', 'unitree-g1'].map(async name => {
     const buffer = await fs.readFile(path.join(root, 'files/research', name + '.glb'));
@@ -562,22 +582,7 @@ async function checkWavingScene(browser, origin) {
     }));
     assert.ok(robotColors.every(color => color.pixels > 0 && color.rgb[2] > color.rgb[1] + 5 && color.rgb[1] > color.rgb[0] + 8), 'G1 dots should remain visibly blue in dark and light themes');
     report.waving = { assets, camera, sampledSeconds: quarterTicks.at(-1) * clockStep / 1000, ...motion, ...rendering, robotColors };
-    // Save the GPU-only frames for visual review of joint movement and dot density.
-    const captures = await page.evaluate(indices => indices.map(index => window.__waveProbe.frames[index]).map(frame => {
-      const raw = document.createElement('canvas'); raw.width = frame.width; raw.height = frame.height;
-      const pixels = new Uint8ClampedArray(frame.pixels.length);
-      for (let y = 0; y < frame.height; y++) pixels.set(frame.pixels.subarray(y * frame.width * 4, (y + 1) * frame.width * 4), (frame.height - 1 - y) * frame.width * 4);
-      // ImageData expects straight alpha; WebGL's default buffer is premultiplied.
-      if (frame.premultiplied) for (let index = 0; index < pixels.length; index += 4) {
-        const alpha = pixels[index + 3];
-        if (alpha) for (let channel = 0; channel < 3; channel++) pixels[index + channel] = pixels[index + channel] * 255 / alpha;
-      }
-      raw.getContext('2d').putImageData(new ImageData(pixels, frame.width, frame.height), 0, 0);
-      const composite = document.createElement('canvas'); composite.width = frame.width; composite.height = frame.height;
-      const context = composite.getContext('2d'); context.fillStyle = '#0d1619'; context.fillRect(0, 0, frame.width, frame.height); context.drawImage(raw, 0, 0);
-      return composite.toDataURL('image/png').split(',')[1];
-    }), [0, 2, 4, 6].map(index => ticks.indexOf(quarterTicks[index])));
-    await Promise.all(captures.map((capture, index) => fs.writeFile(path.join(output, `wave-phase-${index}.png`), Buffer.from(capture, 'base64'))));
+    await saveSceneFrames(page, [0, 2, 4, 6].map(index => ticks.indexOf(quarterTicks[index])), 'wave-phase');
   } finally { await page.close(); }
 }
 
@@ -985,6 +990,7 @@ async function checkSceneDirectInteraction(browser, origin, expectedParagraphs) 
       assert.deepEqual(await sceneView(page), initial, 'Home must reset the view');
       await page.mouse.move(2, 2);
       const baseline = await captureScenePixels(page, () => page.evaluate(() => window.dispatchEvent(new CustomEvent('themechange'))));
+      const repelled = [];
       for (const side of [0, 1]) {
         const point = await page.evaluate(({ baseline, side }) => {
           const frame = window.__waveProbe.frames[baseline], rect = document.querySelector('.research-figures canvas').getBoundingClientRect();
@@ -1003,7 +1009,7 @@ async function checkSceneDirectInteraction(browser, origin, expectedParagraphs) 
           return count;
         }, { baseline, hovered });
         assert.ok(changed > 10, 'Hovering each figure should visibly displace its dots');
-        await page.$('.research-figures').then(element => element.screenshot({ path: path.join(output, `scene-repel-${side}.png`) }));
+        repelled.push(hovered);
         const restored = await captureScenePixels(page, () => page.mouse.move(2, 2));
         assert.ok(await page.evaluate(({ baseline, restored }) => {
           const a = window.__waveProbe.frames[baseline].pixels, b = window.__waveProbe.frames[restored].pixels;
@@ -1011,6 +1017,7 @@ async function checkSceneDirectInteraction(browser, origin, expectedParagraphs) 
         }, { baseline, restored }), 'Leaving the artwork should restore the exact frozen point-cloud pose');
         report.sceneView.repulsion.push({ side, changedPixels: changed, restored: true });
       }
+      await saveSceneFrames(page, repelled, 'scene-repel');
       const box = await page.$eval('.research-figures', el => {
         const rect = el.getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
       });
