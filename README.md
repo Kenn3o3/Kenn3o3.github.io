@@ -6,7 +6,7 @@
 
 - Edit the homepage in `_pages/about.md` and the research description in `_includes/research-interests.html`. The point clouds use `assets/js/research-atmosphere.js` for scroll and visibility and `assets/js/research-3d.js` for rendering.
 - Edit entries in `_projects/*.md`. Selected Works shows all entries with `featured: true` in descending `highlight_order`. Set `publication: true` for Publications (grouped by year) or `publication: false` for Other Projects.
-- Set `redirect_to` to the external URL used by titles, thumbnails, and the primary link named by `link_label`. Keep the existing `permalink` and `sitemap: false` so old bookmarks redirect without listing a separate detail page. Add extra links to the `resources` map using labels as keys and URLs as values. The `BibTeX` link downloads a local `.bib` file.
+- Titles and thumbnails are static. The resource row starts with `link_label` pointing to `redirect_to`. Keep the existing `permalink` and `sitemap: false` so old bookmarks redirect without listing a separate detail page. Add extra links to the `resources` map using labels as keys and URLs as values. The `BibTeX` link downloads a local `.bib` file.
 - Rows use `authors_short` and `venue_short` when supplied. Set `cover` and `cover_alt` to feature a photo on the homepage and Other Projects page. Add sibling `-240.webp` and `-480.webp` files for responsive thumbnails. Without both sizes, the listing uses the original image.
 - Shared layout and design live in `_layouts/research.html` and `_sass/_research*.scss`. Appearance preferences live in `_includes/theme.js`.
 - Update the one-page resume in `files/kenny-wong-resume.pdf` and the academic CV in `files/kenny-wong-cv.pdf`. Keep `_pages/cv.md` and the homepage education section in sync.
@@ -32,13 +32,13 @@ Banner media lives in `files/research/` and `images/research/`. Four task clips 
 
 Appearance follows the system by default. The half-circle button switches between light and dark. Its menu also restores System. The preference persists across pages and browser tabs. Browsers with View Transitions support animate navigation and palette changes when motion is enabled.
 
-The two figures wave continuously. The human uses its 65-bone skin and G1 uses its mechanical joint hierarchy. Scroll to draw the figures into a sphere, then scroll back up to separate them. On desktop, hover to part the points, drag or use the arrow keys to rotate, and use plus, minus or Home to adjust or reset the transition. Mobile scrolling stays native. Reduced motion freezes the greeting and pauses the footage. The KW mark in `images/kw.svg` appears while loading or when WebGL is unavailable.
+The human waves using its 65-bone skin and G1 uses its mechanical joint hierarchy. Scroll to merge them into a sphere that moves into the right margin and forms the KW initials at Contact. Scrolling back reverses the sequence. At the top of the page on desktop, hover to part the points, drag or use the arrow keys to rotate, and use plus, minus or Home to adjust or reset the transition. Reduced motion freezes the greeting, skips the moving background and pauses the footage. The KW mark in `images/kw.svg` appears while loading or when WebGL is unavailable.
 
-The renderer and both local models load in parallel near the viewport. Input updates share a single animation frame. Ambient drawing runs at up to 30 Hz and pauses offscreen. The WebGL buffer follows display density up to 4×. Model sources and licenses are recorded in `files/research/MODEL-SOURCES.md`.
+The renderer and both local models load in parallel near the viewport. One WebGL canvas handles the full sequence. The greeting draws at up to 30 Hz with up to 4× display density. The merged particles render in two batches. The background uses a 2× buffer, ignores pointer input and stops drawing while the reader is still. On mobile the sphere stays static between the two transitions. Model sources and licenses are recorded in `files/research/MODEL-SOURCES.md`.
 
 ## Rebuild research assets
 
-Run `npm install` and `npm run build:research` with Node 18 or later after changing the models, sampling code, or 3D renderer. Commit the regenerated `assets/js/research-3d.min.js` and its license notice. GitHub Pages serves the committed bundle.
+Run `npm install` and `npm run build:research` with Node 18 or later after changing the models, sampling code, 3D renderer, or letter path in `images/kw.svg`. Commit the regenerated `assets/js/research-3d.min.js` and its license notice. GitHub Pages serves the committed bundle.
 
 The build selects surface points once and stores each point’s triangle and random seed in the bundle. The browser reconstructs normals and skin weights in short batches and uses the original GLBs for animation and depth. Keep the models and generated bundle in sync.
 

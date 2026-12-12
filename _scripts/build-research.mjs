@@ -92,8 +92,9 @@ async function sampleModel(name, x, height, turn) {
 
 const human = await sampleModel('human', -.51, 1.96, .08);
 const robot = await sampleModel('unitree-g1', .53, 1.80, -.1);
+const [, initials] = (await readFile('images/kw.svg', 'utf8')).match(/<path [^>]*\bd="([^"]+)"/);
 await build({
   entryPoints: ['assets/js/research-3d.js'], outfile: 'assets/js/research-3d.min.js',
   bundle: true, minify: true, format: 'esm', target: 'es2020', legalComments: 'linked',
-  define: { __SURFACES__: JSON.stringify({ human, robot, globeSeed: random.state() }) }
+  define: { __SURFACES__: JSON.stringify({ human, robot, globeSeed: random.state(), initials }) }
 });

@@ -10,6 +10,19 @@ import { sequence, vertexIds, barycentric } from './_surface.mjs';
 const surfaces = __SURFACES__;
 const yieldToBrowser = () => globalThis.scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve, 0));
 
+// Rasterize just the letter path from the site's 64-unit KW icon once, offscreen.
+function sampleInitials() {
+  const mask = document.createElement('canvas');
+  mask.width = mask.height = 256;
+  const ctx = mask.getContext('2d');
+  ctx.scale(4, 4);
+  ctx.fill(new Path2D(surfaces.initials));
+  const pixels = ctx.getImageData(0, 0, mask.width, mask.height).data;
+  const inside = [];
+  for (let i = 0; i < pixels.length; i += 4) if (pixels[i + 3] >= 128) inside.push(i / 4);
+  return inside;
+}
+
 export async function mountResearchScene(wrapper, { context, models, requestRender, isReduced, seekProgress }) {
   const host = wrapper.querySelector('.research-figures');
   const interactive = matchMedia('(min-width: 1101px)');
@@ -20,8 +33,8 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
   canvas.setAttribute('aria-hidden', 'true');
   host.append(canvas);
 
-  const scene = new Scene(), figures = new Group();
-  scene.add(figures);
+  const scene = new Scene(), figures = new Group(), sphere = new Group();
+  scene.add(figures, sphere);
   const camera = new OrthographicCamera(-1.1, 1.1, 1.4, -1.4, .1, 20);
   camera.position.set(0, .05, 5);
   camera.lookAt(0, .05, 0);
@@ -32,7 +45,8 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
   const backdrop = { value: 0 };
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const fusionUniforms = {
-    fusion: { value: 0 }, globeAngle: { value: 0 }, formationMatrix: { value: figures.matrixWorld }
+    fusion: { value: 0 }, globeAngle: { value: 0 }, formationMatrix: { value: figures.matrixWorld },
+    initials: { value: 0 }, marginFade: { value: 0 }, contentEdge: { value: 0 }
   };
   const random = sequence(surfaces.globeSeed);
 
@@ -110,6 +124,9 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
         uniform float backdrop;
         uniform float fusion;
         uniform float globeAngle;
+        uniform float initials;
+        uniform float marginFade;
+        uniform float contentEdge;
         uniform float flowDirection;
         uniform mat4 formationMatrix;
         attribute vec4 globePoint;
@@ -136,16 +153,20 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
           }
         #endif
         void main() {
-          vec3 p = position, n = normal;
-          #ifdef SKINNED_POINTS
-            mat4 skin = skinWeight.x * bone(skinIndex.x) + skinWeight.y * bone(skinIndex.y)
-                      + skinWeight.z * bone(skinIndex.z) + skinWeight.w * bone(skinIndex.w);
-            mat4 transform = jointInverse * skin * jointBind;
-            p = (transform * vec4(p, 1.0)).xyz;
-            n = mat3(transform) * n;
-          #endif
-          facing = normalize(normalMatrix * n).z;
-          vec4 viewPosition = modelViewMatrix * vec4(p + normalize(n) * .0015, 1.0);
+          vec4 viewPosition = vec4(0.0, 0.0, 0.0, 1.0);
+          facing = 1.0;
+          if (fusion < 1.0) {
+            vec3 p = position, n = normal;
+            #ifdef SKINNED_POINTS
+              mat4 skin = skinWeight.x * bone(skinIndex.x) + skinWeight.y * bone(skinIndex.y)
+                        + skinWeight.z * bone(skinIndex.z) + skinWeight.w * bone(skinIndex.w);
+              mat4 transform = jointInverse * skin * jointBind;
+              p = (transform * vec4(p, 1.0)).xyz;
+              n = mat3(transform) * n;
+            #endif
+            facing = normalize(normalMatrix * n).z;
+            viewPosition = modelViewMatrix * vec4(p + normalize(n) * .0015, 1.0);
+          }
           merge = 0.0;
           globeLight = 1.0;
           if (fusion > 0.0) {
@@ -164,6 +185,14 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
             offset.xy = turn(offset.xy, flowDirection * arc * (1.12 + delay));
             offset.xy *= 1.0 + .17 * arc;
             offset.z += flowDirection * .24 * arc;
+            // The two batched clouds store the final letter positions in local space.
+            if (initials > 0.0) {
+              float t = smoothstep(delay, .78 + delay, initials);
+              float sweep = sin(3.14159265 * t);
+              offset.xy = turn(offset.xy, flowDirection * sweep * .85);
+              offset.xy = mix(offset.xy, position.xy, t);
+              globeLight = mix(globeLight, .36 + .62 * position.z, t);
+            }
             viewPosition.xyz = center + offset;
           }
           vec2 away = viewPosition.xy - mousePosition;
@@ -173,6 +202,8 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
           viewPosition.z += influence * mouseRadius * .25;
           vec4 projected = projectionMatrix * viewPosition;
           vec2 screen = projected.xy / projected.w;
+          // Let the silhouette show through the margin, feather it under text.
+          globeLight *= mix(1.0, .24 + .76 * smoothstep(-.15, .1, screen.x - contentEdge), marginFade);
           float extent = mix(max(abs(screen.x), abs(screen.y)), length(screen * vec2(1.0, .88)), backdrop);
           float spread = smoothstep(mix(.65, .62, backdrop), 1.0, extent) * mix(1.0, .8, backdrop) * (1.0 - merge);
           vec2 grain = fract(sin(vec2(dot(position, vec3(12.9898, 78.233, 37.719)),
@@ -183,7 +214,7 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
           vec2 edge = abs(gl_Position.xy / gl_Position.w);
           float fadeExtent = mix(max(edge.x, edge.y), length(edge * vec2(1.0, .88)), backdrop);
           edgeFade = 1.0 - smoothstep(mix(mix(.72, .45, backdrop), .92, merge), .99, fadeExtent);
-          gl_PointSize = pointSize * pixelRatio * (1.0 + .18 * merge + .25 * sin(3.14159265 * merge));
+          gl_PointSize = pointSize * pixelRatio * (1.0 + .18 * merge + .25 * sin(3.14159265 * merge) - .23 * initials - .36 * marginFade);
         }`,
       fragmentShader: `
         uniform vec3 pointColor;
@@ -268,6 +299,26 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
       attribute.setXYZW(target.index++ - start, radius * radial * Math.cos(longitude), radius * latitude,
         radius * radial * Math.sin(longitude), 1 - .88 * Math.sqrt(drift));
     }
+
+    // Once fully merged we can draw the same particles in two calls, without bones
+    // or individual robot parts. Shuffle the letter samples across the sphere.
+    const ink = sampleInitials();
+    for (const [side, { points }] of targets.entries()) {
+      const geometry = new BufferGeometry();
+      const globe = new Float32BufferAttribute(sizes[side] * 4, 4);
+      for (const { attribute, start } of points) globe.array.set(attribute.array, start * 4);
+      const letters = new Float32BufferAttribute(sizes[side] * 3, 3);
+      for (let i = 0; i < letters.count; i++) {
+        const pixel = ink[Math.floor(random() * ink.length)];
+        letters.setXYZ(i, (pixel % 256 - 128 + random()) / 290,
+          (128 - Math.floor(pixel / 256) - random()) / 290, random());
+      }
+      geometry.setAttribute('globePoint', globe);
+      geometry.setAttribute('position', letters);
+      const batch = new Points(geometry, pointMaterial({}, side ? 'robot' : 'human'));
+      batch.frustumCulled = false;
+      sphere.add(batch);
+    }
   }
 
   try {
@@ -279,9 +330,8 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
     await yieldToBrowser();
     await actor(robot, 'robot');
     await yieldToBrowser();
-    const shaders = renderer.compileAsync(scene, camera);
     assignGlobePoints();
-    await shaders;
+    await renderer.compileAsync(scene, camera);
     await yieldToBrowser();
     if (context.isContextLost()) throw new Error('WebGL context lost while loading');
   } catch (error) {
@@ -294,7 +344,7 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
 
   const initial = { yaw: -.3, pitch: -.04 };
   let { yaw, pitch } = initial;
-  let progress = 0;
+  let progress = 0, spin = 0, background = false;
   let drag = null, lost = false;
   let lastTime = 0, viewWidth = 0, viewHeight = 0;
   const degrees = radians => Math.round(radians * 180 / Math.PI);
@@ -312,6 +362,8 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
     for (const actor of actors) actor.root.position.x = actor.x * (1 - .82 * approach);
     for (const depth of depthPasses) depth.visible = fusion === 0;
     fusionUniforms.fusion.value = fusion;
+    sphere.visible = stage === 1;
+    figures.visible = !sphere.visible;
     // Keep the approaching figures in frame, then give the sphere room to grow.
     const sphereScale = interactive.matches ? 2.8 : 2.4;
     camera.zoom = 1 + .34 * ease(0, .36, stage) + (sphereScale - 1.34) * ease(.27, 1, stage);
@@ -322,7 +374,7 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
 
   function announce() {
     host.dataset.yaw = String(degrees(yaw)); host.dataset.pitch = String(degrees(pitch));
-    if (interactive.matches && !lost) {
+    if (interactive.matches && !lost && !background) {
       host.setAttribute('aria-valuenow', String(degrees(yaw)));
       const shape = isReduced() ? (progress >= .5 ? 'merged sphere' : 'human and robot')
         : progress >= .98 ? 'merged sphere' : progress > .18 ? 'converging particles' : 'human and robot';
@@ -333,31 +385,39 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
     if (lost) return;
     const delta = Math.min(Math.max((time - lastTime) / 1000, 0), .08);
     lastTime = time;
-    fusionUniforms.globeAngle.value = time * .00019;
+    fusionUniforms.globeAngle.value = time * .00019 + spin;
     const target = pointer.active && !drag ? 1 : 0;
     pointer.strength = reduced ? target : pointer.strength + (target - pointer.strength) * (1 - Math.exp(-delta * 16));
     if (!target && pointer.strength < .002) pointer.strength = 0;
     hoverUniforms.pointPush.value = pointer.strength;
     figures.rotation.set(pitch, yaw, 0);
-    for (const mixer of mixers) mixer.setTime(reduced ? 0 : time / 1000);
-    scene.updateMatrixWorld(true);
-    for (const skeleton of skeletons) skeleton.update();
+    if (figures.visible) {
+      for (const mixer of mixers) mixer.setTime(reduced ? 0 : time / 1000);
+      scene.updateMatrixWorld(true);
+      for (const skeleton of skeletons) skeleton.update();
+    }
     renderer.render(scene, camera);
     if (!canvas.dataset.ready) canvas.dataset.ready = 'true';
+  }
+  // Oversample the enlarged globe on low-density screens. Change the buffer
+  // once at handoff, never per pixel of scrolling.
+  const density = () => background ? 2 : Math.min(devicePixelRatio || 1, 4);
+  function sizeBuffer(ratio) {
+    renderer.setDrawingBufferSize(viewWidth, viewHeight, ratio);
+    for (const { material } of clouds) {
+      material.uniforms.pixelRatio.value = ratio;
+      material.uniforms.pointSize.value = interactive.matches ? 1.62 : 1.13;
+    }
   }
   function resize() {
     const { width, height } = host.getBoundingClientRect();
     if (!width || !height) return;
     // Match dense displays and browser zoom; a 2× cap visibly upscales at 2.5×/3×.
-    const ratio = Math.min(devicePixelRatio || 1, 4);
+    const ratio = density();
     if (width === viewWidth && height === viewHeight && ratio === renderer.getPixelRatio() &&
         backdrop.value === Number(!interactive.matches) && wrapper.dataset.scene === 'ready') return;
     viewWidth = width; viewHeight = height;
-    renderer.setDrawingBufferSize(width, height, ratio);
-    for (const { material } of clouds) {
-      material.uniforms.pixelRatio.value = ratio;
-      material.uniforms.pointSize.value = interactive.matches ? 1.62 : 1.13;
-    }
+    sizeBuffer(ratio);
     // Feather the silhouettes at the edges of the compact hero.
     backdrop.value = interactive.matches ? 0 : 1;
     const framing = interactive.matches ? 1.3 : 1.12;
@@ -366,7 +426,7 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
     updateFraming(); updateAccess(); requestRender();
   }
   function updateAccess() {
-    const enabled = interactive.matches && !lost;
+    const enabled = interactive.matches && !lost && !background;
     host.tabIndex = enabled ? 0 : -1;
     if (enabled) {
       host.removeAttribute('aria-hidden'); host.setAttribute('role', 'slider');
@@ -374,6 +434,7 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
       host.setAttribute('aria-valuemin', '-180'); host.setAttribute('aria-valuemax', '180');
       announce();
     } else {
+      if (document.activeElement === host) host.blur();
       host.setAttribute('aria-hidden', 'true');
       for (const attribute of ['role', 'aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext']) host.removeAttribute(attribute);
       clearPointer(true); cancelDrag();
@@ -383,6 +444,17 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
     progress = value;
     clearPointer(true);
     updateFraming(); announce();
+  }
+  function setBackground(enabled, angle = 0, initials = 0, fade = 0, edge = 0) {
+    spin = angle;
+    fusionUniforms.initials.value = initials;
+    fusionUniforms.marginFade.value = fade;
+    fusionUniforms.contentEdge.value = edge;
+    if (background === enabled) return;
+    background = enabled;
+    if (density() !== renderer.getPixelRatio()) sizeBuffer(density());
+    host.toggleAttribute('data-background', enabled);
+    updateAccess();
   }
   function clearPointer(immediate = false) {
     pointer.active = false;
@@ -469,5 +541,5 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
     wrapper.dataset.scene = 'ready'; requestRender();
   });
   setTheme(); resize(); announce();
-  return { render, setTheme, cancelDrag, setProgress };
+  return { render, setTheme, cancelDrag, setProgress, setBackground };
 }

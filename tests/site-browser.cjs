@@ -807,6 +807,50 @@ async function checkWebGLResolution(page, state) {
   (report.canvasResolution ||= []).push({ state, ...resolution });
 }
 
+async function checkScrollArtwork(page, width) {
+  await page.evaluate(() => { window.__heroCanvas = document.querySelector('.research-figures canvas'); });
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
+  const scroll = top => page.evaluate(top => scrollTo({ top, behavior: 'instant' }), top);
+  await scroll(880);
+  await page.waitForSelector('.research-figures[data-background]');
+  await checkSceneAffordance(page, false);
+  const margin = await page.evaluate(() => {
+    const c = window.__heroCanvas, rect = c.getBoundingClientRect();
+    return c.isConnected && document.querySelectorAll('canvas').length === 1 &&
+      getComputedStyle(c).pointerEvents === 'none' && getComputedStyle(c).position === 'fixed' &&
+      rect.left < innerWidth && rect.right > innerWidth && rect.bottom > 0 && rect.top < innerHeight;
+  });
+  assert.ok(margin, 'The original canvas should extend past the right margin without intercepting clicks');
+  await checkNoOverflow(page, width, 'Particle background');
+  await settleScene(page);
+  const draws = () => page.evaluate(() => window.__waveProbe.points);
+  const idle = await draws();
+  await settleScene(page);
+  assert.equal(await draws(), idle, 'The background must stop rendering when scrolling stops');
+  await scroll(await page.evaluate(() => document.documentElement.scrollHeight));
+  await settleScene(page);
+  const frame = await captureScenePixels(page, () => page.evaluate(() => window.dispatchEvent(new Event('themechange'))));
+  const mark = await page.evaluate(index => {
+    const { width, height, pixels } = window.__waveProbe.frames[index];
+    let left = 0, right = 0, outside = 0;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      if (pixels[4 * (y * width + x) + 3] < 12) continue;
+      if (Math.abs(y - height / 2) > Math.min(width, height) * .29) outside++;
+      else if (x < width / 2) left++;
+      else right++;
+    }
+    const rect = window.__heroCanvas.getBoundingClientRect();
+    return { left, right, outside, center: rect.top + rect.height / 2 };
+  }, frame);
+  assert.ok(mark.left > 500 && mark.right > 500 && !mark.outside && mark.center > 0 && mark.center < page.viewport().height,
+    'Both halves of the wide KW mark should replace the round globe at Contact');
+  await page.screenshot({ path: path.join(output, `scene-contact-${width}.png`) });
+  await scroll(0);
+  await page.waitForSelector('.research-atmosphere[data-research-progress="0.000"] .research-figures:not([data-background])');
+  await checkSceneAffordance(page, width === 1440);
+  await checkWebGLResolution(page, 'returned');
+}
+
 async function checkSceneDirectInteraction(browser, origin, expectedParagraphs) {
   report.sceneView = { repulsion: [] };
   const context = await browser.createBrowserContext();
@@ -922,6 +966,7 @@ async function checkSceneDirectInteraction(browser, origin, expectedParagraphs) 
     await checkNoOverflow(page, width, 'Direct scene interaction');
     await page.$eval('.research-atmosphere', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
     await page.$('.research-atmosphere').then(element => element.screenshot({ path: path.join(output, `scene-direct-${width}-dpr${dpr}.png`) }));
+    await checkScrollArtwork(page, width);
     await page.close();
   }
   await context.close();
@@ -959,8 +1004,13 @@ async function main() {
         icon: document.querySelector('link[rel="icon"][type="image/png"]')?.href,
         localDetails: [...document.links].filter(a => a.origin === location.origin && a.pathname.startsWith('/projects/') && a.pathname !== '/projects/').map(a => a.href),
         cards: [...document.querySelectorAll('.project-card')].map(card => {
-          const title = card.querySelector('.project-title a');
-          return { id: card.id, text: title.textContent.trim(), href: title.href, target: title.target, thumbnail: card.querySelector('.project-thumb').href };
+          const primary = card.querySelector('.project-links a');
+          return {
+            id: card.id, text: card.querySelector('.project-title').textContent.trim(),
+            thumbnail: card.querySelector('.project-thumb img').alt,
+            resourcesOnly: !card.querySelector('a:not(.project-links a)'),
+            href: primary.href, target: primary.target
+          };
         })
       }));
       report.pages.push({ route, ...metadata });
@@ -974,7 +1024,8 @@ async function main() {
         assert.deepEqual(metadata.cards.map(card => card.id), cardsByPage[route], route + ' should list the right works');
         for (const card of metadata.cards) {
           assert.equal(card.href, destinations[card.id]);
-          assert.equal(card.thumbnail, card.href);
+          assert.ok(card.text && card.thumbnail, card.id + ' should have a title and an image with alt text');
+          assert.ok(card.resourcesOnly, card.id + ' should link only from the resource row');
           assert.equal(card.target, '_blank');
         }
       }
