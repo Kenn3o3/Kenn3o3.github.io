@@ -42,7 +42,8 @@ This project draws inspiration from pioneering works in Vision-Language Navigati
 - Main Model: [Recurrent-VLN-Bert-Isaac](https://github.com/Kenn3o3/Recurrent-VLN-Bert-Isaac)
 - LLM Case Study: [MCoT-LLM-VLN](https://github.com/Kenn3o3/MCoT-LLM-VLN)
 
-![Cover Image]({{ site.baseurl }}/images/fyp-navigator/ci.png)
+{% assign figures = '/images/fyp-navigator/' | relative_url %}
+<a href="{{ figures }}ci.png"><img src="{{ figures }}ci-1152.webp" srcset="{{ figures }}ci-1152.webp 1152w, {{ figures }}ci-2200.webp 2200w" sizes="(min-width: 1160px) 1108px, calc(100vw - 40px)" width="1152" height="574" decoding="async" alt="Quadruped robot navigating in Isaac Sim"></a>
 
 *Figure 1: Quadruped robot navigating in the simulator (Isaac Sim).*
 
@@ -87,7 +88,7 @@ This dataset captures the actions and viewpoints of an expert **Unitree Go2 robo
 
 ### Dataset Collection Pipeline
 
-![Dataset Pipeline]({{ site.baseurl }}/images/fyp-navigator/dataset_pipeline.png)
+<a href="{{ figures }}dataset_pipeline.png"><img src="{{ figures }}dataset_pipeline-1152.webp" srcset="{{ figures }}dataset_pipeline-1152.webp 1152w, {{ figures }}dataset_pipeline-2200.webp 2200w" sizes="auto, (min-width: 1160px) 1108px, calc(100vw - 40px)" width="1152" height="687" loading="lazy" decoding="async" alt="VLN-Go2-Matterport dataset collection pipeline"></a>
 
 *Figure 3: Pipeline for collecting the VLN-Go2-Matterport dataset.*
 
@@ -124,7 +125,7 @@ The VLN-Go2-Matterport dataset’s creation is a carefully designed process, uti
 
 ## Methodology
 
-![Model Architecture]({{ site.baseurl }}/images/fyp-navigator/VLN-Bert-Isaac.png)
+<a href="{{ figures }}VLN-Bert-Isaac.png"><img src="{{ figures }}VLN-Bert-Isaac-1152.webp" srcset="{{ figures }}VLN-Bert-Isaac-1152.webp 1152w, {{ figures }}VLN-Bert-Isaac-2200.webp 2200w" sizes="auto, (min-width: 1160px) 1108px, calc(100vw - 40px)" width="1152" height="550" loading="lazy" decoding="async" alt="Recurrent-VLN-Bert-Isaac model architecture"></a>
 
 *Figure 2: Recurrent-VLN-Bert-Isaac architecture, showing language-visual integration.*
 

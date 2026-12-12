@@ -1,31 +1,13 @@
 {
-  "name": "academic-pages",
-  "version": "0.8.1.1",
-  "description": "Academic Pages Mistakes Jekyll theme npm build scripts",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/academicpages/academicpages.github.io"
-  },
-  "keywords": [
-    "jekyll",
-    "theme",
-    "minimal"
-  ],
-  "contributors": [
-    "Michael Rose",
-    "Robert Zupko"
-  ],
+  "name": "kenny-research-site",
+  "description": "Build scripts for Kenny Wong’s Jekyll website",
+  "repository": "github:Kenn3o3/Kenn3o3.github.io",
   "license": "MIT",
-  "bugs": {
-    "url": "https://github.com/academicpages/academicpages.github.io/issues"
-  },
-  "homepage": "https://github.com/academicpages/academicpages.github.io",
   "engines": {
     "node": ">=18"
   },
   "dependencies": {
     "three": "0.180.0",
-    "academic-pages": "file:",
     "fitvids": "^2.1.1",
     "jquery": "^3.7.1",
     "jquery-smooth-scroll": "^2.2.0",
@@ -38,8 +20,9 @@
   },
   "scripts": {
     "uglify": "uglifyjs node_modules/jquery/dist/jquery.min.js node_modules/fitvids/dist/fitvids.min.js node_modules/magnific-popup/dist/jquery.magnific-popup.min.js node_modules/jquery-smooth-scroll/jquery.smooth-scroll.min.js assets/js/plugins/jquery.greedy-navigation.js assets/js/_main.js -c -m -o assets/js/main.min.js",
-    "watch:js": "onchange \"assets/js/**/*.js\" -e \"assets/js/*.min.js\" -- npm run build:js",
+    "watch:js": "onchange \"assets/js/**/*.js\" \"assets/js/*.mjs\" \"_scripts/*.mjs\" \"files/research/*.glb\" -e \"assets/js/*.min.js\" -- npm run build:js",
     "build:js": "npm run uglify && npm run build:research",
-    "build:research": "esbuild assets/js/research-3d.js --bundle --minify --format=esm --target=es2020 --legal-comments=linked --outfile=assets/js/research-3d.min.js"
-  }
+    "build:research": "node _scripts/build-research.mjs"
+  },
+  "private": true
 }

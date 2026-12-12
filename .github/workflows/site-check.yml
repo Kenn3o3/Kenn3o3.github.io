@@ -19,6 +19,11 @@ jobs:
         with:
           ruby-version: '3.1'
           bundler-cache: true
+      - name: Check the renderer and precomputed samples against the committed bundle
+        run: |
+          npm install --no-package-lock --no-audit --no-fund
+          npm run build:research
+          git diff --exit-code --stat -- assets/js/research-3d.min.js*
       - name: Build with GitHub Pages dependencies
         run: bundle exec jekyll build --destination _site
       - name: Install isolated browser test dependency

@@ -1,11 +1,20 @@
 {% assign sorted_projects = site.projects | sort: 'highlight_order' | reverse %}
 {% if include.publications_only %}{% assign sorted_projects = sorted_projects | where: 'publication', true %}{% endif %}
+{% assign image_paths = site.static_files | map: 'path' %}
 <div class="project-list">
   {% for project in sorted_projects %}
     {% assign project_link = project.project_url | default: project.arxiv_url | default: project.paper_url | default: project.code_url %}
     <article class="project-card" id="{{ project.slug | default: project.title | slugify }}">
       {% if project.thumbnail %}
-        <a class="project-thumb" href="{{ project_link }}" target="_blank" rel="noopener"><img src="{{ project.thumbnail | relative_url }}" alt="{{ project.thumbnail_alt | default: project.title | escape }}" loading="lazy" decoding="async" width="340" height="220"></a>
+        {% assign small = project.thumbnail | replace: '.webp', '-240.webp' %}
+        {% assign large = project.thumbnail | replace: '.webp', '-480.webp' %}
+        <a class="project-thumb" href="{{ project_link }}" target="_blank" rel="noopener">
+          <img src="{{ project.thumbnail | relative_url }}"
+            {% if small != large and image_paths contains small and image_paths contains large %}
+            srcset="{{ small | relative_url }} 240w, {{ large | relative_url }} 480w" sizes="auto, (max-width: 480px) 78px, 156px"
+            {% endif %}
+            alt="{{ project.thumbnail_alt | default: project.title | escape }}" loading="lazy" decoding="async" width="340" height="220">
+        </a>
       {% endif %}
       <div class="project-body">
         <h3 class="project-title"><a href="{{ project_link }}" target="_blank" rel="noopener">{{ project.title }}</a></h3>

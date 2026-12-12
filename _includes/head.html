@@ -1,6 +1,10 @@
 {% include base_path %}
 
 <meta charset="utf-8">
+<meta name="theme-color" content="#ffffff">
+{% if page.layout == 'research' %}
+<script>{% include theme.js %}</script>
+{% endif %}
 
 {% include seo.html %}
 
@@ -15,7 +19,10 @@
   document.documentElement.className = document.documentElement.className.replace(/\bno-js\b/g, '') + ' js ';
 </script>
 
-<!-- For all browsers -->
-<link rel="stylesheet" href="{{ '/assets/css/main.css' | relative_url }}?v={{ site.time | date: '%Y%m%d%H%M' }}">
+{% if page.layout == 'research' %}
+<link rel="stylesheet" href="{{ '/assets/css/research.css' | relative_url }}?v={{ site.research_versions.styles }}">
+{% else %}
+<link rel="stylesheet" href="{{ '/assets/css/main.css' | relative_url }}?v={{ site.research_versions.styles }}">
+{% endif %}
 
 <meta http-equiv="cleartype" content="on">

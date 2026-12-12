@@ -1,17 +1,19 @@
 /* Animated surface points. The parent owns visibility and the single animation clock. */
 import {
-  WebGLRenderer, Scene, Group, OrthographicCamera, Box3, Vector2, Vector3,
+  WebGLRenderer, Scene, Group, OrthographicCamera, Vector2, Vector3,
   MeshBasicMaterial, ShaderMaterial, Points, BufferGeometry, Color, AnimationMixer,
   Float32BufferAttribute, SRGBColorSpace
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { sequence, vertexIds, barycentric } from './_surface.mjs';
 
-export async function mountResearchScene(wrapper, { requestRender, isReduced, seekProgress }) {
+const surfaces = __SURFACES__;
+const yieldToBrowser = () => globalThis.scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve, 0));
+
+export async function mountResearchScene(wrapper, { context, models, requestRender, isReduced, seekProgress }) {
   const host = wrapper.querySelector('.research-figures');
   const interactive = matchMedia('(min-width: 1101px)');
-  const canvas = document.createElement('canvas');
-  const context = canvas.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'low-power' });
-  if (!context) throw new Error('WebGL2 unavailable');
+  const { canvas } = context;
   const renderer = new WebGLRenderer({ canvas, context, alpha: true, antialias: true });
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = SRGBColorSpace;
@@ -32,57 +34,40 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced, se
   const fusionUniforms = {
     fusion: { value: 0 }, globeAngle: { value: 0 }, formationMatrix: { value: figures.matrixWorld }
   };
-  let seed = 8217;
-  const random = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 4294967296; };
+  const random = sequence(surfaces.globeSeed);
 
-  // Area sampling with a shared minimum distance avoids clusters, even on small links.
-  function surfacePoints(meshes, eligibility) {
-    const a = new Vector3(), b = new Vector3(), c = new Vector3();
-    const faces = [], groups = meshes.map(mesh => ({ mesh, positions: [], normals: [], indices: [], weights: [] }));
-    let area = 0;
-    for (const group of groups) {
-      const { mesh } = group, { position } = mesh.geometry.attributes, index = mesh.geometry.index;
-      const eligible = eligibility.get(mesh);
-      for (let i = 0; i < (index?.count || position.count); i += 3) {
-        const triangle = i / 3;
-        if (eligible && !(eligible[triangle >> 3] & (1 << (triangle & 7)))) continue;
-        const ids = [0, 1, 2].map(j => index ? index.getX(i + j) : i + j);
-        a.fromBufferAttribute(position, ids[0]).applyMatrix4(mesh.matrixWorld);
-        b.fromBufferAttribute(position, ids[1]).applyMatrix4(mesh.matrixWorld);
-        c.fromBufferAttribute(position, ids[2]).applyMatrix4(mesh.matrixWorld);
-        const faceArea = b.sub(a).cross(c.sub(a)).length() * .5;
-        if (faceArea > 1e-12) { area += faceArea; faces.push({ group, ids, end: area }); }
-      }
+  async function surfacePoints(mesh, samples) {
+    const bytes = Uint8Array.from(atob(samples), char => char.charCodeAt(0));
+    const data = new DataView(bytes.buffer);
+    const { attributes } = mesh.geometry;
+    const count = data.byteLength / 6;
+    const geometry = new BufferGeometry();
+    function allocate(name, size) {
+      const attribute = new Float32BufferAttribute(count * size, size);
+      geometry.setAttribute(name, attribute);
+      return attribute;
     }
-    // Both figures get the same number of points per unit of exposed surface.
-    const target = Math.round(area * 2900);
-    const spacing = Math.sqrt(area / target) * .67, spacing2 = spacing * spacing;
-    const grid = new Map(), point = new Vector3(), normal = new Vector3(), world = new Vector3();
-    let count = 0;
-    for (let attempt = 0; count < target && attempt < target * 35; attempt++) {
-      const value = random() * area;
-      let low = 0, high = faces.length - 1;
-      while (low < high) { const middle = (low + high) >>> 1; if (faces[middle].end < value) low = middle + 1; else high = middle; }
-      const { group, ids } = faces[low], { mesh } = group, attributes = mesh.geometry.attributes;
-      const u = Math.sqrt(random()), v = random(), bary = [1 - u, u * (1 - v), u * v];
+    const positions = allocate('position', 3), normals = allocate('normal', 3);
+    const indices = mesh.isSkinnedMesh && allocate('skinIndex', 4);
+    const weights = mesh.isSkinnedMesh && allocate('skinWeight', 4);
+    const point = new Vector3(), normal = new Vector3(), a = new Vector3();
+    let start = performance.now();
+    for (let i = 0; i < count; i++) {
+      // Yield on slower devices so scrolling and video playback can continue.
+      if (i % 256 === 0 && performance.now() - start > 8) {
+        await yieldToBrowser();
+        start = performance.now();
+      }
+      const ids = vertexIds(mesh.geometry, data.getUint16(i * 6, true));
+      const bary = barycentric(sequence(data.getInt32(i * 6 + 2, true)));
       point.set(0, 0, 0); normal.set(0, 0, 0);
       for (let j = 0; j < 3; j++) {
         point.addScaledVector(a.fromBufferAttribute(attributes.position, ids[j]), bary[j]);
         normal.addScaledVector(a.fromBufferAttribute(attributes.normal, ids[j]), bary[j]);
       }
-      world.copy(point).applyMatrix4(mesh.matrixWorld);
-      const cell = [world.x, world.y, world.z].map(value => Math.floor(value / spacing));
-      let close = false;
-      for (let x = -1; x <= 1 && !close; x++) for (let y = -1; y <= 1 && !close; y++) for (let z = -1; z <= 1 && !close; z++) {
-        const bucket = grid.get(`${cell[0] + x},${cell[1] + y},${cell[2] + z}`);
-        close = !!bucket?.some(other => other.distanceToSquared(world) < spacing2);
-      }
-      if (close) continue;
-      const key = cell.join(',');
-      if (!grid.has(key)) grid.set(key, []);
-      grid.get(key).push(world.clone());
       normal.normalize();
-      group.positions.push(point.x, point.y, point.z); group.normals.push(normal.x, normal.y, normal.z);
+      positions.setXYZ(i, point.x, point.y, point.z);
+      normals.setXYZ(i, normal.x, normal.y, normal.z);
       if (mesh.isSkinnedMesh) {
         const influences = new Map();
         for (let j = 0; j < 3; j++) for (let k = 0; k < 4; k++) {
@@ -93,12 +78,13 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced, se
         const strongest = [...influences].sort((a, b) => b[1] - a[1]).slice(0, 4);
         const total = strongest.reduce((sum, [, weight]) => sum + weight, 0);
         for (let k = 0; k < 4; k++) {
-          group.indices.push(strongest[k]?.[0] || 0); group.weights.push((strongest[k]?.[1] || 0) / total);
+          if (!strongest[k]) break;
+          indices.setComponent(i, k, strongest[k][0]);
+          weights.setComponent(i, k, strongest[k][1] / total);
         }
       }
-      count++;
     }
-    return groups;
+    return geometry;
   }
 
   function pointMaterial(mesh, kind) {
@@ -220,41 +206,27 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced, se
     clouds.push({ material, kind }); return material;
   }
 
-  function actor(gltf, x, height, turn, kind) {
-    const root = gltf.scene;
-    root.updateMatrixWorld(true);
-    const bounds = new Box3().setFromObject(root), center = bounds.getCenter(new Vector3());
-    const centered = new Group(), normalized = new Group();
-    centered.add(root); centered.position.set(0, -bounds.min.y, -center.z);
-    normalized.add(centered); normalized.scale.setScalar(height / (bounds.max.y - bounds.min.y));
+  async function actor(gltf, kind) {
+    const { x, turn, scale, offset, samples } = surfaces[kind];
+    const root = gltf.scene, normalized = new Group();
+    root.position.fromArray(offset);
+    normalized.add(root);
+    normalized.scale.setScalar(scale);
     normalized.position.set(x, -.98, 0); normalized.rotation.y = turn;
-    figures.add(normalized); figures.updateMatrixWorld(true);
-    const pointGeometries = [];
+    figures.add(normalized);
+    const pointGeometries = [], meshes = [];
     actors.push({ root: normalized, x, pointGeometries });
-    const meshes = [], eligibility = new Map();
-    root.traverse(object => {
-      if (!object.isMesh) return;
-      meshes.push(object);
-      const association = gltf.parser.associations.get(object);
-      const encoded = gltf.parser.json.meshes[association?.meshes]?.extras?.exteriorTriangles?.[association?.primitives || 0];
-      if (encoded) eligibility.set(object, Uint8Array.from(atob(encoded), character => character.charCodeAt(0)));
-    });
-    for (const group of surfacePoints(meshes, eligibility)) {
-      const { mesh, positions, normals, indices, weights } = group;
+    root.traverse(object => { if (object.isMesh) meshes.push(object); });
+    if (meshes.length !== samples.length) throw new Error('Incompatible model');
+    for (const [id, mesh] of meshes.entries()) {
       const old = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       old.forEach(material => material.dispose());
       // Invisible depth hides far-side points; the visible artwork is entirely dots.
       mesh.material = new MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 3 });
       depthPasses.push(mesh.material);
       mesh.frustumCulled = false;
-      if (!positions.length) continue;
-      const geometry = new BufferGeometry();
-      geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
-      geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3));
-      if (mesh.isSkinnedMesh) {
-        geometry.setAttribute('skinIndex', new Float32BufferAttribute(indices, 4));
-        geometry.setAttribute('skinWeight', new Float32BufferAttribute(weights, 4));
-      }
+      if (!samples[id]) continue;
+      const geometry = await surfacePoints(mesh, samples[id]);
       const particles = new Points(geometry, pointMaterial(mesh, kind));
       particles.renderOrder = 1; particles.frustumCulled = false; mesh.add(particles);
       pointGeometries.push(geometry);
@@ -274,8 +246,7 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced, se
       let index = 0;
       for (const geometry of actor.pointGeometries) {
         const count = geometry.attributes.position.count;
-        const values = new Float32Array(count * 4);
-        geometry.setAttribute('globePoint', new Float32BufferAttribute(values, 4));
+        geometry.setAttribute('globePoint', new Float32BufferAttribute(count * 4, 4));
         points.push({ attribute: geometry.attributes.globePoint, start: index, end: index + count });
         index += count;
       }
@@ -301,10 +272,17 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced, se
 
   try {
     const loader = new GLTFLoader();
-    const [human, robot] = await Promise.all([loader.loadAsync(wrapper.dataset.humanModel), loader.loadAsync(wrapper.dataset.robotModel)]);
-    actor(human, -.51, 1.96, .08, 'human');
-    actor(robot, .53, 1.80, -.1, 'robot');
+    await yieldToBrowser();
+    const [human, robot] = await Promise.all(models.map(data => loader.parseAsync(data, '')));
+    await yieldToBrowser();
+    await actor(human, 'human');
+    await yieldToBrowser();
+    await actor(robot, 'robot');
+    await yieldToBrowser();
+    const shaders = renderer.compileAsync(scene, camera);
     assignGlobePoints();
+    await shaders;
+    await yieldToBrowser();
     if (context.isContextLost()) throw new Error('WebGL context lost while loading');
   } catch (error) {
     scene.traverse(object => {
@@ -318,7 +296,7 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced, se
   let { yaw, pitch } = initial;
   let progress = 0;
   let drag = null, lost = false;
-  let lastTime = 0, lastReduced = isReduced();
+  let lastTime = 0, viewWidth = 0, viewHeight = 0;
   const degrees = radians => Math.round(radians * 180 / Math.PI);
   const wrap = value => ((value + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
   function ease(start, end, value) {
@@ -326,28 +304,24 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced, se
     return x * x * (3 - 2 * x);
   }
 
-  function frameStory(time, reduced) {
-    const stage = reduced ? Number(progress >= .5) : progress;
+  function updateFraming() {
+    if (!viewWidth) return;
+    const stage = isReduced() ? Number(progress >= .5) : progress;
     const approach = ease(0, .50, stage);
     const fusion = clamp((stage - .18) / .82, 0, 1);
     for (const actor of actors) actor.root.position.x = actor.x * (1 - .82 * approach);
     for (const depth of depthPasses) depth.visible = fusion === 0;
     fusionUniforms.fusion.value = fusion;
-    fusionUniforms.globeAngle.value = time * .00019;
     // Keep the approaching figures in frame, then give the sphere room to grow.
     const sphereScale = interactive.matches ? 2.8 : 2.4;
-    const opticalZoom = 1 + .34 * ease(0, .36, stage) + (sphereScale - 1.34) * ease(.27, 1, stage);
-    if (camera.zoom !== opticalZoom) {
-      camera.zoom = opticalZoom;
-      host.dataset.zoom = opticalZoom.toFixed(3);
-      camera.updateProjectionMatrix();
-      updateRadius();
-    }
+    camera.zoom = 1 + .34 * ease(0, .36, stage) + (sphereScale - 1.34) * ease(.27, 1, stage);
+    host.dataset.zoom = camera.zoom.toFixed(3);
+    camera.updateProjectionMatrix();
+    hoverUniforms.mouseRadius.value = clamp(viewWidth * .065, 14, 24) * (camera.right - camera.left) / (viewWidth * camera.zoom);
   }
 
   function announce() {
     host.dataset.yaw = String(degrees(yaw)); host.dataset.pitch = String(degrees(pitch));
-    host.dataset.zoom = camera.zoom.toFixed(3);
     if (interactive.matches && !lost) {
       host.setAttribute('aria-valuenow', String(degrees(yaw)));
       const shape = isReduced() ? (progress >= .5 ? 'merged sphere' : 'human and robot')
@@ -355,11 +329,11 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced, se
       host.setAttribute('aria-valuetext', `${degrees(yaw)} degrees rotation, ${degrees(pitch)} degrees tilt, ${shape}`);
     }
   }
-  function render(time = lastTime, reduced = lastReduced) {
+  function render(time, reduced) {
     if (lost) return;
     const delta = Math.min(Math.max((time - lastTime) / 1000, 0), .08);
-    lastTime = time; lastReduced = reduced;
-    frameStory(reduced ? 0 : time, reduced);
+    lastTime = time;
+    fusionUniforms.globeAngle.value = time * .00019;
     const target = pointer.active && !drag ? 1 : 0;
     pointer.strength = reduced ? target : pointer.strength + (target - pointer.strength) * (1 - Math.exp(-delta * 16));
     if (!target && pointer.strength < .002) pointer.strength = 0;
@@ -369,21 +343,24 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced, se
     scene.updateMatrixWorld(true);
     for (const skeleton of skeletons) skeleton.update();
     renderer.render(scene, camera);
-    canvas.dataset.ready = 'true';
+    if (!canvas.dataset.ready) canvas.dataset.ready = 'true';
   }
   function resize() {
     const { width, height } = host.getBoundingClientRect();
     if (!width || !height) return;
     // Match dense displays and browser zoom; a 2× cap visibly upscales at 2.5×/3×.
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 4));
-    renderer.setSize(width, height, false);
-    for (const { material } of clouds) material.uniforms.pixelRatio.value = renderer.getPixelRatio();
+    const ratio = Math.min(devicePixelRatio || 1, 4);
+    if (width === viewWidth && height === viewHeight && ratio === renderer.getPixelRatio() &&
+        backdrop.value === Number(!interactive.matches) && wrapper.dataset.scene === 'ready') return;
+    viewWidth = width; viewHeight = height;
+    renderer.setDrawingBufferSize(width, height, ratio);
+    for (const { material } of clouds) material.uniforms.pixelRatio.value = ratio;
     // A larger, softly dissolved backdrop when the figures sit behind the prose.
     backdrop.value = interactive.matches ? 0 : 1;
     const framing = interactive.matches ? 1.3 : 1.12;
     const halfWidth = Math.max(framing, framing * width / height), halfHeight = halfWidth * height / width;
     camera.left = -halfWidth; camera.right = halfWidth; camera.top = halfHeight; camera.bottom = -halfHeight;
-    camera.updateProjectionMatrix(); updateRadius(); updateAccess(); render();
+    updateFraming(); updateAccess(); requestRender();
   }
   function updateAccess() {
     const enabled = interactive.matches && !lost;
@@ -399,14 +376,10 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced, se
       clearPointer(true); cancelDrag();
     }
   }
-  function updateRadius() {
-    const width = host.getBoundingClientRect().width;
-    hoverUniforms.mouseRadius.value = clamp(width * .065, 14, 24) * (camera.right - camera.left) / (width * camera.zoom);
-  }
   function setProgress(value) {
     progress = value;
     clearPointer(true);
-    announce();
+    updateFraming(); announce();
   }
   function clearPointer(immediate = false) {
     pointer.active = false;
@@ -419,7 +392,6 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced, se
       material.uniforms.pointColor.value.set(style.getPropertyValue(`--kw-${kind}`).trim());
       material.uniforms.opacity.value = dark ? .98 : .92;
     }
-    render();
   }
   function cancelDrag() {
     const previous = drag;
@@ -450,16 +422,13 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced, se
     pitch = clamp(drag.pitch + (drag.touch ? 0 : dy * .007), -.4, .4);
     announce(); requestRender();
   }
-  {
-    const element = host;
-    element.addEventListener('pointerdown', pointerDown);
-    element.addEventListener('pointermove', pointerMove);
-    element.addEventListener('pointerup', cancelDrag);
-    element.addEventListener('pointercancel', cancelDrag);
-    element.addEventListener('lostpointercapture', cancelDrag);
-  }
+  host.addEventListener('pointerdown', pointerDown);
+  host.addEventListener('pointerup', cancelDrag);
+  host.addEventListener('pointercancel', cancelDrag);
+  host.addEventListener('lostpointercapture', cancelDrag);
   host.addEventListener('pointermove', event => {
-    if (drag || event.buttons || event.pointerType === 'touch' || lost) return;
+    if (drag) return pointerMove(event);
+    if (event.buttons || event.pointerType === 'touch' || lost) return;
     const box = host.getBoundingClientRect();
     hoverUniforms.mousePosition.value.set(
       (camera.left + (event.clientX - box.left) / box.width * (camera.right - camera.left)) / camera.zoom,
@@ -497,5 +466,5 @@ export async function mountResearchScene(wrapper, { requestRender, isReduced, se
     wrapper.dataset.scene = 'ready'; requestRender();
   });
   setTheme(); resize(); announce();
-  return { render, resize, setTheme, cancelDrag, setProgress };
+  return { render, setTheme, cancelDrag, setProgress };
 }

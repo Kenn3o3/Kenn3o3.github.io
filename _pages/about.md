@@ -17,14 +17,14 @@ redirect_from:
     <p>I received my MSc in Computer Science from CUHK in 2026 and my BSc in Computer Science from City University of Hong Kong in 2025.</p>
     <div class="profile-links"><a href="mailto:klhwong3@outlook.com">Email</a><a href="{{ site.author.googlescholar }}">Google Scholar</a><a href="https://github.com/Kenn3o3">GitHub</a><a href="https://x.com/kennywonglh">X / Twitter</a><a href="https://orcid.org/0009-0004-3599-1649">ORCID</a><a href="https://www.linkedin.com/in/kennywlh">LinkedIn</a><a href="{{ '/files/kenny-wong-cv.pdf' | relative_url }}">CV [PDF]</a></div>
   </div>
-  <figure class="profile-photo"><img src="{{ '/images/profile_pic.jpg' | relative_url }}" width="150" height="170" alt="Kenny Wong"></figure>
+  <figure class="profile-photo"><img src="{{ '/images/profile_pic.jpg' | relative_url }}" srcset="{{ '/images/profile_pic-336.webp' | relative_url }} 336w, {{ '/images/profile_pic.jpg' | relative_url }} 519w" sizes="(max-width: 480px) 84px, (max-width: 760px) 113px, 152px" width="150" height="170" alt="Kenny Wong"></figure>
 </section>
 
 <figure class="experiment-banner" aria-label="Vision and tactile sensing across robot manipulation demonstrations">
-  <div class="banner-panel"><video muted loop playsinline preload="metadata" poster="{{ '/images/research/task-jar.webp' | relative_url }}" aria-hidden="true" tabindex="-1"><source src="{{ '/files/research/task-jar.mp4' | relative_url }}" type="video/mp4"></video></div>
-  <div class="banner-panel"><video muted loop playsinline preload="metadata" poster="{{ '/images/research/task-usb.webp' | relative_url }}" aria-hidden="true" tabindex="-1"><source src="{{ '/files/research/task-usb.mp4' | relative_url }}" type="video/mp4"></video></div>
-  <div class="banner-panel"><video muted loop playsinline preload="metadata" poster="{{ '/images/research/task-pencil.webp' | relative_url }}" aria-hidden="true" tabindex="-1"><source src="{{ '/files/research/task-pencil.mp4' | relative_url }}" type="video/mp4"></video></div>
-  <div class="banner-panel"><video muted loop playsinline preload="metadata" poster="{{ '/images/research/task-erasing.webp' | relative_url }}" aria-hidden="true" tabindex="-1"><source src="{{ '/files/research/task-erasing.mp4' | relative_url }}" type="video/mp4"></video></div>
+  {% assign tasks = 'jar,usb,pencil,erasing' | split: ',' %}
+  {% for task in tasks %}
+  <div class="banner-panel"><video muted loop playsinline preload="metadata" poster="{{ '/images/research/task-' | append: task | append: '.webp' | relative_url }}" aria-hidden="true" tabindex="-1"><source src="{{ '/files/research/task-' | append: task | append: '.mp4' | relative_url }}" type="video/mp4"></video></div>
+  {% endfor %}
   <figcaption class="banner-caption">Vision <span aria-hidden="true">×</span> Tactile</figcaption>
 </figure>
 

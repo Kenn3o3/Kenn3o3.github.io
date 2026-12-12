@@ -605,11 +605,11 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
   });
   const isResource = url => /\/research-3d\.min\.js$|\.glb$/.test(new URL(url).pathname);
   const requests = [], responses = [], held = [];
-  let releaseModels = false, modelsHeld = () => {};
+  let releaseScene = false, resourcesHeld = () => {};
   await scene.setRequestInterception(true);
   scene.on('request', request => {
     if (isResource(request.url())) requests.push(request.url());
-    if (!releaseModels && new URL(request.url()).pathname.endsWith('.glb')) { held.push(request); if (held.length === 2) modelsHeld(); }
+    if (!releaseScene && isResource(request.url())) { held.push(request); if (held.length === 3) resourcesHeld(); }
     else request.continue();
   });
   scene.on('response', response => {
@@ -630,9 +630,9 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
   await scene.$eval('.research-atmosphere', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
   await scene.waitForSelector('.research-atmosphere[data-scene="loading"]');
   await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('Both model requests must reach the delayed-loading gate')), 20000);
-    modelsHeld = () => { clearTimeout(timeout); resolve(); };
-    if (held.length === 2) modelsHeld();
+    const timeout = setTimeout(() => reject(new Error('The 3D module and both GLBs should load concurrently')), 20000);
+    resourcesHeld = () => { clearTimeout(timeout); resolve(); };
+    if (held.length === 3) resourcesHeld();
   });
   const positions = () => scene.$$eval('.research-topic > p, .research-contact', elements => elements.map(element => {
     const rect = element.getBoundingClientRect();
@@ -644,7 +644,7 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
   // depending on the number, geometry or implementation of the stars.
   const loadingStars = await captureStarFrame(scene);
   await scene.$('.research-atmosphere').then(element => element.screenshot({ path: path.join(output, 'scene-models-loading.png') }));
-  releaseModels = true;
+  releaseScene = true;
   await Promise.all(held.map(request => request.continue()));
   await scene.waitForSelector('.research-atmosphere[data-scene="ready"]', { timeout: 30000 });
   await scene.waitForSelector('.research-figures canvas[data-ready="true"]');
@@ -667,6 +667,16 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
     if (width === 1440) {
       await scene.focus('.research-figures');
       await scene.keyboard.press('Home');
+      // A burst of pointer input should never render synchronously per event.
+      const draws = await scene.$eval('.research-figures', async host => {
+        const before = window.__sceneDraws;
+        for (let i = 0; i < 8; i++) host.dispatchEvent(new PointerEvent('pointermove', { clientX: i }));
+        const queued = window.__sceneDraws;
+        await new Promise(requestAnimationFrame);
+        return { before, queued, after: window.__sceneDraws };
+      });
+      assert.equal(draws.before, draws.queued, 'Pointer events should share a scheduled frame');
+      assert.ok(draws.after > draws.queued, 'The next frame should show the new pointer position');
       const beforeDrag = await sceneDraws(scene);
       await dragScene(scene, '.research-figures', 45, 10);
       assert.notEqual((await sceneAngles(scene)).yaw, initial.yaw, 'Dragging the artwork must rotate the real 3D scene');
@@ -1134,7 +1144,7 @@ async function main() {
       assert.equal(response.status, 200, resource + ' must be available');
       await response.arrayBuffer();
     }
-    for (const hidden of ['/projects/mavla', '/files/mavla/mavla.bib', '/images/projects/mavla-method.webp', '/ulife/']) {
+    for (const hidden of ['/files/resume.pdf', '/projects/mavla', '/files/mavla/mavla.bib', '/images/projects/mavla-method.webp', '/ulife/']) {
       const response = await fetch(origin + hidden);
       assert.equal(response.status, 404, hidden + ' must not be published');
     }

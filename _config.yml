@@ -16,6 +16,12 @@ url                      : https://kenn3o3.github.io
 baseurl                  : "" # the subpath of your site, e.g. "/blog"
 repository               : "Kenn3o3/Kenn3o3.github.io"
 
+# Bump only the affected group when publishing new assets.
+research_versions:
+  styles: 1
+  scripts: 1
+  models: 1
+
 # Site Author - The following control what appear as part of the author content on the side bar.
 #               If a field is blank the icon and link will not appear, otherwise it will be shown.
 #               Additional customization can be done by editing /_includes/author-profile.html
@@ -204,6 +210,7 @@ exclude:
   - tests
   - _projects/mavla.md
   - files/mavla
+  - files/resume.pdf
   - images/projects/mavla-method.webp
   - images/institutions/SOURCES.md
   - vendor
@@ -318,14 +325,11 @@ sass:
 
 # Outputting
 permalink: /:categories/:title/
-# paginate: 5 # amount of posts to show
-# paginate_path: /page:num/
 timezone: America/Los_Angeles # http://en.wikipedia.org/wiki/List_of_tz_database_time_zones
 
 
 # Plugins
 plugins:
-  - jekyll-paginate
   - jekyll-sitemap
   - jekyll-gist
   - jekyll-feed
@@ -334,7 +338,6 @@ plugins:
 
 # Mimic GitHub Pages with --safe
 whitelist:
-  - jekyll-paginate
   - jekyll-sitemap
   - jekyll-gist
   - jekyll-feed
@@ -357,18 +360,6 @@ category_archive:
 tag_archive:
   type: liquid
   path: /tags/
-# https://github.com/jekyll/jekyll-archives
-# jekyll-archives:
-#   enabled:
-#     - categories
-#     - tags
-#   layouts:
-#     category: archive-taxonomy
-#     tag: archive-taxonomy
-#   permalinks:
-#     category: /categories/:name/
-#     tag: /tags/:name/
-
 
 # HTML Compression
 # - http://jch.penibelst.de/

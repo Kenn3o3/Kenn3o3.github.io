@@ -15,18 +15,27 @@
     if (wrapper.dataset.scene) return;
     wrapper.dataset.scene = 'loading';
     try {
-      const { mountResearchScene } = await import(sceneURL.href);
+      const canvas = document.createElement('canvas');
+      const gl = canvas.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'low-power' });
+      if (!gl) throw new Error('WebGL2 unavailable');
+      const model = async url => {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error('Model unavailable');
+        return response.arrayBuffer();
+      };
+      const [{ mountResearchScene }, human, robot] = await Promise.all([
+        import(sceneURL.href), model(wrapper.dataset.humanModel), model(wrapper.dataset.robotModel)
+      ]);
       scene3d = await mountResearchScene(wrapper, {
-        requestRender: () => draw(reduced.matches ? 0 : clock),
+        context: gl, models: [human, robot], requestRender,
         isReduced: () => reduced.matches,
         seekProgress
       });
       scene3d.setProgress(readingProgress);
       wrapper.dataset.scene = 'ready';
-      draw(reduced.matches ? 0 : clock);
+      paintScene();
     } catch {
       wrapper.dataset.scene = 'fallback';
-      draw(reduced.matches ? 0 : clock);
     }
   }
 
@@ -44,9 +53,10 @@
     phase: random() * Math.PI * 2, kind: i % 20 < 5 ? i % 20 + 1 : 0,
     speed: .65 + random() * .95, travel: 1.8 + random() * 2.5
   }));
-  let width = 0, height = 0, visible = false, frame = 0, lastFrame = 0;
+  const ambientInterval = 1000 / 30;
+  let width = 0, height = 0, visible = false, frame = 0, nextAmbient = 0;
   let clock = 0, previousTime = 0;
-  let readingProgress = -1, readingFrame = 0;
+  let readingProgress = -1, scrolled = false, sceneDirty = false;
   let starColor;
 
   function readingWindow() {
@@ -87,22 +97,18 @@
   }
 
   window.addEventListener('scroll', () => {
-    if (readingFrame) return;
-    readingFrame = requestAnimationFrame(() => {
-      readingFrame = 0;
-      if (updateReadingProgress() && (reduced.matches || !frame) && visible && !document.hidden && wrapper.dataset.scene === 'ready') {
-        scene3d?.render(reduced.matches ? 0 : clock, reduced.matches);
-      }
-    });
+    scrolled = true;
+    schedule();
   }, { passive: true });
   function readPalette() {
     const styles = getComputedStyle(wrapper);
     starColor = styles.getPropertyValue('--kw-star').trim();
     scene3d?.setTheme();
-    draw(reduced.matches ? 0 : clock);
+    drawStars(reduced.matches ? 0 : clock);
+    paintScene();
   }
 
-  function draw(time) {
+  function drawStars(time) {
     if (!width || !height) return;
     context.globalAlpha = 1;
     context.clearRect(0, 0, width, height);
@@ -148,27 +154,53 @@
       }
     });
 
-    if (wrapper.dataset.scene === 'ready') scene3d?.render(time, reduced.matches);
     context.globalAlpha = 1;
-    canvas.dataset.ready = 'true';
+    if (!canvas.dataset.ready) canvas.dataset.ready = 'true';
   }
 
+  // Input and the ambient animation share a frame. Only the latter repaints stars.
+  function schedule() {
+    if (!frame && visible && !document.hidden) frame = requestAnimationFrame(tick);
+  }
+  function requestRender() {
+    sceneDirty = true;
+    schedule();
+  }
+  function paintScene() {
+    sceneDirty = false;
+    if (wrapper.dataset.scene === 'ready') scene3d.render(reduced.matches ? 0 : clock, reduced.matches);
+  }
   function tick(now) {
     frame = 0;
-    if (reduced.matches || !visible || document.hidden) { update(); return; }
-    if (now - lastFrame >= 1000 / 30) {
+    if (!visible || document.hidden) return;
+    // A pending frame may read the new media preference before its change event.
+    if (reduced.matches !== (wrapper.dataset.motion === 'reduced')) {
+      updateReadingProgress(true);
+      update();
+      return;
+    }
+    if (scrolled && updateReadingProgress()) sceneDirty = true;
+    scrolled = false;
+    if (!reduced.matches) {
       if (previousTime) clock += Math.min(now - previousTime, 80);
       previousTime = now;
-      lastFrame = now - ((now - lastFrame) % (1000 / 30));
-      draw(clock);
+      if (now + .5 >= nextAmbient) {
+        nextAmbient = (Math.floor((now + .5) / ambientInterval) + 1) * ambientInterval;
+        drawStars(clock);
+        sceneDirty = true;
+      }
+      schedule();
     }
-    if (visible && !document.hidden && !reduced.matches) frame = requestAnimationFrame(tick);
+    if (sceneDirty) paintScene();
   }
   function update() {
     cancelAnimationFrame(frame); frame = 0; previousTime = 0;
-    if (reduced.matches) { wrapper.dataset.motion = 'reduced'; draw(0); return; }
-    if (!visible || document.hidden) { scene3d?.cancelDrag(); wrapper.dataset.motion = 'paused'; return; }
-    wrapper.dataset.motion = 'running'; frame = requestAnimationFrame(tick);
+    const active = visible && !document.hidden;
+    wrapper.dataset.motion = reduced.matches ? 'reduced' : active ? 'running' : 'paused';
+    if (!active) { scene3d?.cancelDrag(); return; }
+    updateReadingProgress();
+    if (reduced.matches) drawStars(0);
+    requestRender();
   }
   function resize() {
     const bounds = wrapper.getBoundingClientRect();
@@ -179,8 +211,8 @@
     canvas.height = Math.max(1, Math.round(height * ratio));
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     updateReadingProgress(true);
-    scene3d?.resize();
-    draw(reduced.matches ? 0 : clock);
+    drawStars(reduced.matches ? 0 : clock);
+    requestRender();
   }
   reduced.addEventListener('change', () => { updateReadingProgress(true); update(); });
   wideLayout.addEventListener('change', resize);

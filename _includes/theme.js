@@ -34,7 +34,6 @@
       if (button && picker.contains(button)) choose(button.dataset.themeChoice);
     });
     apply();
-    picker.hidden = false;
   }
 
   apply();
@@ -45,6 +44,5 @@
       apply();
     }
   });
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind, { once: true });
-  else bind();
+  document.addEventListener('DOMContentLoaded', bind, { once: true });
 })();
