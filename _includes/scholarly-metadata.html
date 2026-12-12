@@ -1,9 +1,0 @@
-<meta name="citation_title" content="{{ page.title | escape_once }}">
-{% for author_name in page.citation_authors %}
-<meta name="citation_author" content="{{ author_name | escape_once }}">
-{% endfor %}
-{% if page.citation_publication_date %}<meta name="citation_publication_date" content="{{ page.citation_publication_date | replace: '-', '/' | escape_once }}">{% endif %}
-{% if page.citation_conference_title %}<meta name="citation_conference_title" content="{{ page.citation_conference_title | escape_once }}">{% endif %}
-{% if page.citation_journal_title %}<meta name="citation_journal_title" content="{{ page.citation_journal_title | escape_once }}">{% endif %}
-{% if page.citation_doi %}<meta name="citation_doi" content="{{ page.citation_doi | escape_once }}">{% endif %}
-{% if page.citation_pdf_url %}<meta name="citation_pdf_url" content="{{ page.citation_pdf_url | absolute_url | escape_once }}">{% endif %}

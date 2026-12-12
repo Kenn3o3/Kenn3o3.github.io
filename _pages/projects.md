@@ -1,8 +1,9 @@
 ---
 layout: research
-title: "Projects"
-description: "Research and projects by Kenny Wong: visuotactile manipulation, continuous robot control, physics simulation, and quadruped navigation."
+title: "Other Projects"
+description: "Kenny Wong’s projects in embodied AI, including vision-language navigation with quadruped robots."
 permalink: /projects/
 ---
 
-{% include project-list.html gallery=true %}
+{% assign other_projects = site.projects | where: 'publication', false %}
+{% include project-list.html projects=other_projects gallery=true %}

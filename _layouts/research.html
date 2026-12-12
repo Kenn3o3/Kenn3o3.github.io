@@ -9,14 +9,14 @@ layout: compress
 <body class="research-site{% if page.url == '/' %} home-page{% endif %}">
 <a class="skip-to-content" href="#main">Skip to content</a>
 <header class="research-header">
-  <a class="site-name" href="{{ '/' | relative_url }}"><span class="tactile-mark" aria-hidden="true"></span>Kenny Wong</a>
+  <a class="site-name" href="{{ '/' | relative_url }}"><span class="kw-mark" aria-hidden="true"></span>Kenny Wong</a>
   <nav aria-label="Main navigation">
     <a href="{{ '/#research-interests' | relative_url }}"{% if page.url == '/' %} aria-current="location"{% endif %}>Research</a>
     <a href="{{ '/publications/' | relative_url }}"{% if page.url == '/publications/' %} aria-current="page"{% endif %}>Publications</a>
-    <a href="{{ '/projects/' | relative_url }}"{% if page.url == '/projects/' %} aria-current="page"{% elsif page.collection == 'projects' %} aria-current="location"{% endif %}>Projects</a>
+    <a href="{{ '/projects/' | relative_url }}"{% if page.url == '/projects/' %} aria-current="page"{% endif %}>Other Projects</a>
     <a href="{{ '/#contact' | relative_url }}">Contact</a>
   </nav>
-  <a class="cv-link" href="{{ '/files/kenny-wong-cv.pdf' | relative_url }}">CV ↗</a>
+  <a class="cv-link" href="{{ site.author.cv | relative_url }}">CV ↗</a>
   <div class="theme-picker" role="group" aria-label="Color theme">
     <button type="button" class="theme-toggle" aria-label="Toggle light and dark themes">
       <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/></svg>

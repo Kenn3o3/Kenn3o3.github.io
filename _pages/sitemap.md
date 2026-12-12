@@ -6,7 +6,7 @@ permalink: /sitemap/
 author_profile: false
 ---
 
-Browse my research, projects, and writing.
+Browse my research, other projects, and CV.
 
 ## Main pages
 
@@ -20,29 +20,6 @@ Browse my research, projects, and writing.
       {% endunless %}
     {% endif %}
   {% endfor %}
-{% endfor %}
-</ul>
-
-## Research publications
-
-<ul>
-{% assign projects = site.projects | sort: 'highlight_order' | reverse %}
-{% for project in projects %}
-  {% if project.scholarly %}
-    {% unless project.noindex or project.sitemap == false %}
-    <li><a href="{{ project.url | relative_url }}">{{ project.title }}</a>{% if project.venue %} — {{ project.venue }}{% endif %}</li>
-    {% endunless %}
-  {% endif %}
-{% endfor %}
-</ul>
-
-## Other projects
-
-<ul>
-{% for project in projects %}
-  {% unless project.scholarly or project.noindex or project.sitemap == false %}
-  <li><a href="{{ project.url | relative_url }}">{{ project.title }}</a></li>
-  {% endunless %}
 {% endfor %}
 </ul>
 

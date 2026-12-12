@@ -7,4 +7,4 @@ noindex: true
 sitemap: false
 ---
 
-Explore my [research interests]({{ '/#research-interests' | relative_url }}), [publications]({{ '/publications/' | relative_url }}), and [projects]({{ '/projects/' | relative_url }}).
+Explore my [research interests]({{ '/#research-interests' | relative_url }}), [publications]({{ '/publications/' | relative_url }}), and [other projects]({{ '/projects/' | relative_url }}).

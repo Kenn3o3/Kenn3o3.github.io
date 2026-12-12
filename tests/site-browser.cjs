@@ -235,7 +235,7 @@ async function checkThemeBehavior(browser, origin, researchParagraphs) {
 
   await setAppearance(themed, 'light');
   await themed.bringToFront();
-  const routes = ['/', '/publications/', '/projects/', '/cv/', '/projects/fafm', '/projects/vista', '/projects/eai-survey', '/projects/fyp-navigator', '/blogs/', '/sitemap/', '/teaching/csci1130b/'];
+  const routes = ['/', '/publications/', '/projects/', '/cv/', '/blogs/', '/sitemap/', '/teaching/csci1130b/'];
   for (const width of [1440, 390, 320]) {
     await themed.setViewport({ width, height: width === 1440 ? 1000 : 844, deviceScaleFactor: 1 });
     for (const theme of ['light', 'dark']) {
@@ -320,7 +320,7 @@ async function checkSceneAffordance(page, interactive) {
 
 async function checkHeroArtwork(page, fallback) {
   const result = await page.$eval('.research-atmosphere', host => {
-    const logo = host.querySelector('.tactile-mark');
+    const logo = host.querySelector('.kw-mark');
     return {
       grid: getComputedStyle(host, '::before').backgroundImage,
       logoVisible: logo.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
@@ -328,7 +328,7 @@ async function checkHeroArtwork(page, fallback) {
     };
   });
   assert.match(result.grid, /radial-gradient/, 'The tactile dot grid should be available independently of WebGL');
-  assert.equal(result.logoVisible, fallback, 'The static tactile mark should give way to the point clouds when ready');
+  assert.equal(result.logoVisible, fallback, 'The static KW mark should give way to the point clouds when ready');
   assert.ok(result.canvases <= 1, 'The decorative grid should not need a second drawing surface');
 }
 
@@ -938,7 +938,16 @@ async function main() {
     page = await browser.newPage();
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
     page.on('pageerror', error => report.errors.push(error.message));
-    for (const route of ['/', '/publications/', '/projects/', '/cv/', '/projects/fafm', '/projects/vista']) {
+    const destinations = {
+      vista: 'https://vista-paper.github.io/',
+      fafm: 'https://arxiv.org/abs/2606.20135',
+      'eai-survey': 'https://arxiv.org/abs/2505.01458',
+      'fyp-navigator': 'https://github.com/Kenn3o3/FYP-Navigator'
+    };
+    const papers = ['vista', 'fafm', 'eai-survey'];
+    const other = ['fyp-navigator'];
+    const cardsByPage = { '/': [...papers, ...other], '/publications/': papers, '/projects/': other };
+    for (const route of [...Object.keys(cardsByPage), '/cv/', '/sitemap/']) {
       const response = await page.goto(origin + route, { waitUntil: 'networkidle0' });
       assert.equal(response.status(), 200, route + ' must load');
       const metadata = await page.evaluate(() => ({
@@ -947,10 +956,11 @@ async function main() {
         canonical: document.querySelector('link[rel="canonical"]')?.href,
         h1: document.querySelectorAll('h1').length,
         json: [...document.querySelectorAll('script[type="application/ld+json"]')].map(el => JSON.parse(el.textContent)),
-        citations: [...document.querySelectorAll('meta[name="citation_author"]')].map(el => el.content),
+        icon: document.querySelector('link[rel="icon"][type="image/png"]')?.href,
+        localDetails: [...document.links].filter(a => a.origin === location.origin && a.pathname.startsWith('/projects/') && a.pathname !== '/projects/').map(a => a.href),
         cards: [...document.querySelectorAll('.project-card')].map(card => {
           const title = card.querySelector('.project-title a');
-          return { text: title.textContent.trim(), href: title.href, target: title.target, thumbnail: card.querySelector('.project-thumb').href };
+          return { id: card.id, text: title.textContent.trim(), href: title.href, target: title.target, thumbnail: card.querySelector('.project-thumb').href };
         })
       }));
       report.pages.push({ route, ...metadata });
@@ -958,20 +968,37 @@ async function main() {
       assert.equal(metadata.canonical, 'https://kenn3o3.github.io' + route, route + ' canonical');
       assert.equal(metadata.h1, 1, route + ' should have one H1');
       assert.ok(metadata.json.length, route + ' needs structured data');
-      if (['/', '/publications/', '/projects/'].includes(route)) {
-        const works = ['vista', 'fafm', 'eai-survey', 'fyp-navigator'];
-        const expected = (route === '/' ? works.slice(0, 2) : works).map(slug => origin + '/projects/' + slug);
-        assert.deepEqual(metadata.cards.map(card => card.href).sort(), expected.sort(), route + ' should link to the public project details');
-        assert.ok(metadata.cards.every(card => card.text && !card.text.includes('Cooperative Multi-Agent')), 'Unpublished work must stay hidden');
-        assert.ok(metadata.cards.every(card => card.thumbnail === card.href && !card.target), 'Titles and thumbnails should link to the same local detail page');
-        if (route !== '/') assert.ok(await page.$('.project-links a[href="https://doi.org/10.13140/RG.2.2.34375.61601"]'), 'The FYP resource link should use the correct DOI');
+      assert.equal(metadata.icon, origin + '/images/favicon-96x96.png');
+      assert.deepEqual(metadata.localDetails, [], 'No link should point to retired detail pages');
+      if (cardsByPage[route]) {
+        assert.deepEqual(metadata.cards.map(card => card.id), cardsByPage[route], route + ' should list the right works');
+        for (const card of metadata.cards) {
+          assert.equal(card.href, destinations[card.id]);
+          assert.equal(card.thumbnail, card.href);
+          assert.equal(card.target, '_blank');
+        }
+      }
+      if (route === '/' || route === '/cv/') {
+        const scope = route === '/' ? '.profile-links' : 'main';
+        for (const file of ['resume', 'cv']) {
+          assert.ok(await page.$(scope + ' a[href="/files/kenny-wong-' + file + '.pdf"]'), 'Both public PDFs should be linked');
+        }
+      }
+      if (route === '/') {
+        assert.equal(await page.$eval('#work-title', el => el.textContent.trim()), 'Selected Works');
+        assert.equal(await page.$eval('nav a[href="/projects/"]', el => el.textContent.trim()), 'Other Projects');
+      }
+      if (route === '/projects/') {
+        assert.equal(await page.$eval('h1', el => el.textContent.trim()), 'Other Projects');
+        assert.ok(await page.$('.project-links a[href="https://doi.org/10.13140/RG.2.2.34375.61601"]'), 'FYP DOI should remain available');
       }
       if (route === '/publications/') {
         const years = await page.$$eval('.publication-year > h2', years => years.map(year => year.textContent.trim()));
-        assert.deepEqual(years, ['2026', '2025'], 'The publication index should group entries by year, newest first');
+        assert.deepEqual(years, ['2026']);
+        const articles = metadata.json.flatMap(data => data['@graph'] || []).filter(item => item['@type'] === 'ScholarlyArticle');
+        assert.equal(articles.length, papers.length);
+        assert.equal(articles.find(item => item.url === destinations.fafm).author.length, 15, 'Retain the full list of FAFM authors');
       }
-      if (route === '/projects/vista') assert.match(await page.$eval('.vista-hero h1', heading => heading.textContent), /VISTA/);
-      if (route === '/projects/fafm') assert.equal(metadata.citations.length, 15, 'FAFM citation author list');
     }
 
     let researchParagraphs;
@@ -1068,7 +1095,7 @@ async function main() {
       await page.screenshot({ path: path.join(output, `contact-discord-${width}.png`) });
       await page.keyboard.press('Escape');
       assert.equal(await accounts[1].evaluate(el => el.open), false, 'Escape must close Discord details');
-      assert.ok(await page.$eval('.site-name .tactile-mark', mark => mark.checkVisibility()), 'The header should display the tactile mark');
+      assert.ok(await page.$eval('.site-name .kw-mark', mark => mark.checkVisibility()), 'The header should display the KW mark');
       assert.equal(await page.$('#tactile-study'), null, 'Removed standalone interactive sketch');
       await checkResearchProse(page, researchParagraphs);
       report.interactions.push({ width, autoplay: true, offscreenPause: true, reducedMotionPause: true, bannerColumns: panels, taskDurations, researchProseVisible: true, decorativeCanvasReady: true, canvasMotionChecked: width === 390, wechatQR: true, discordUsername: username, copyStatus, escapeClosesContacts: true });
@@ -1124,7 +1151,7 @@ async function main() {
     await checkResearchProse(noScript, researchParagraphs);
     report.noJavaScript.systemTheme = { lightBackground, darkBackground };
     await noScript.close();
-    for (const resource of ['/images/tactile.svg', '/files/vista/vista-corl-2026-poster.pdf', '/files/kenny-wong-cv.pdf', ...bannerSources.map(source => new URL(source).pathname), '/robots.txt', '/sitemap.xml']) {
+    for (const resource of ['/images/kw.svg', '/favicon.ico', '/images/favicon-96x96.png', '/files/kenny-wong-resume.pdf', ...Object.keys(destinations).map(id => '/files/' + id + '/' + id + '.bib'), '/files/vista/vista-corl-2026-poster.pdf', '/files/kenny-wong-cv.pdf', ...bannerSources.map(source => new URL(source).pathname), '/robots.txt', '/sitemap.xml']) {
       const response = await fetch(origin + resource);
       assert.equal(response.status, 200, resource + ' must be available');
       await response.arrayBuffer();
@@ -1134,6 +1161,14 @@ async function main() {
       assert.equal(response.status, 404, hidden + ' must not be published');
     }
     const sitemap = await fetch(origin + '/sitemap.xml').then(response => response.text());
+    for (const [id, url] of Object.entries(destinations)) {
+      const route = '/projects/' + id;
+      assert.ok(!sitemap.includes(route), route + ' redirect should not be indexed');
+      const response = await fetch(origin + route);
+      assert.equal(response.status, 200);
+      const redirect = await response.text();
+      assert.ok(redirect.includes('content="noindex"') && redirect.includes('content="0; url=' + url + '"'), route + ' should redirect old bookmarks');
+    }
     assert.ok(!sitemap.includes('mavla'), 'Unpublished work must not appear in the sitemap');
     assert.ok(!sitemap.includes('/ulife'), 'Hidden university post must not appear in the sitemap');
     assert.ok(!sitemap.includes('/blogs/'), 'Retired writing index must not appear in the sitemap');

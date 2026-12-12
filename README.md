@@ -5,14 +5,15 @@
 ## Edit content
 
 - Edit the homepage in `_pages/about.md` and the research description in `_includes/research-interests.html`. The point clouds use `assets/js/research-atmosphere.js` for scroll and visibility and `assets/js/research-3d.js` for rendering.
-- Edit publications and projects in `_projects/*.md`. Titles and thumbnails open the local project page. The homepage shows the first two publications by descending `highlight_order`. The publications archive groups entries with `publication: true` by year.
-- Publication links: `project_url`, `paper_url`, `arxiv_url`, `code_url`, `poster_url`, and `bibtex_url`. Rows use `authors_short` and `venue_short` when supplied. Set `cover` and `cover_alt` to feature a photo on the homepage and Projects page. Add sibling `-240.webp` and `-480.webp` files for responsive thumbnails. Without both sizes, the listing uses the original image.
+- Edit entries in `_projects/*.md`. Selected Works shows all entries with `featured: true` in descending `highlight_order`. Set `publication: true` for Publications (grouped by year) or `publication: false` for Other Projects.
+- Set `redirect_to` to the external URL used by titles, thumbnails, and the primary link named by `link_label`. Keep the existing `permalink` and `sitemap: false` so old bookmarks redirect without listing a separate detail page. Add extra links to the `resources` map using labels as keys and URLs as values. The `BibTeX` link downloads a local `.bib` file.
+- Rows use `authors_short` and `venue_short` when supplied. Set `cover` and `cover_alt` to feature a photo on the homepage and Other Projects page. Add sibling `-240.webp` and `-480.webp` files for responsive thumbnails. Without both sizes, the listing uses the original image.
 - Shared layout and design live in `_layouts/research.html` and `_sass/_research*.scss`. Appearance preferences live in `_includes/theme.js`.
-- CV: replace `files/kenny-wong-cv.pdf` and keep `_pages/cv.md` / homepage education in sync.
+- Update the one-page resume in `files/kenny-wong-resume.pdf` and the academic CV in `files/kenny-wong-cv.pdf`. Keep `_pages/cv.md` and the homepage education section in sync.
 - VISTA conference poster: `files/vista/vista-corl-2026-poster.pdf`; its web preview is `images/vista/poster-preview.webp`.
 - Identity, profiles, and search metadata: `_config.yml`, `_includes/seo.html`, `_includes/structured-data.html`.
 
-Private application materials such as statements of purpose are not site assets. The source copy of `files/resume.pdf` is not part of this redesign.
+Keep private application materials and the source copy of `files/resume.pdf` out of version control. Check embedded links before replacing the public PDFs.
 
 ## Preview and check
 
@@ -31,7 +32,7 @@ Banner media lives in `files/research/` and `images/research/`. Four task clips 
 
 Appearance follows the system by default. The half-circle button switches between light and dark. Its menu also restores System. The preference persists across pages and browser tabs. Browsers with View Transitions support animate navigation and palette changes when motion is enabled.
 
-The two figures wave continuously. The human uses its 65-bone skin and G1 uses its mechanical joint hierarchy. Scroll to draw the figures into a sphere, then scroll back up to separate them. On desktop, hover to part the points, drag or use the arrow keys to rotate, and use plus, minus or Home to adjust or reset the transition. Mobile scrolling stays native. Reduced motion freezes the greeting and pauses the footage. A static tactile mark fills the illustration area while loading or when WebGL is unavailable.
+The two figures wave continuously. The human uses its 65-bone skin and G1 uses its mechanical joint hierarchy. Scroll to draw the figures into a sphere, then scroll back up to separate them. On desktop, hover to part the points, drag or use the arrow keys to rotate, and use plus, minus or Home to adjust or reset the transition. Mobile scrolling stays native. Reduced motion freezes the greeting and pauses the footage. The KW mark in `images/kw.svg` appears while loading or when WebGL is unavailable.
 
 The renderer and both local models load in parallel near the viewport. Input updates share a single animation frame. Ambient drawing runs at up to 30 Hz and pauses offscreen. The WebGL buffer follows display density up to 4×. Model sources and licenses are recorded in `files/research/MODEL-SOURCES.md`.
 

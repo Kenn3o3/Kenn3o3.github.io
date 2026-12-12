@@ -11,7 +11,7 @@ redirect_from:
 
 **Kenny Wong (Wong Lik Hang Kenny)** · MPhil student, Computer Science and Engineering, The Chinese University of Hong Kong
 
-[Download academic CV (PDF)](/files/kenny-wong-cv.pdf) · [Email](mailto:klhwong3@outlook.com) · [X / Twitter](https://x.com/kennywonglh) · [Publications](/publications/)
+[Resume (1-page PDF)]({{ site.author.resume | relative_url }}) · [Academic CV (2-page PDF)]({{ site.author.cv | relative_url }}) · [Email](mailto:klhwong3@outlook.com) · [X / Twitter](https://x.com/kennywonglh) · [Publications](/publications/)
 
 My research aims to develop “persistent” and “generalist” robots that continually learn and adapt through real-world interaction. I focus on two complementary challenges: grounding contact-rich manipulation in visual and tactile feedback, and enabling data-efficient policy adaptation through imitation and reinforcement learning. In the long term, I am interested in integrating these capabilities with vision-language-action (VLA) models/agents to enable robots to acquire and refine physical skills across novel tasks and environments.
 
@@ -39,7 +39,7 @@ Integrated speech interfaces, visual interaction affordances, and 3D human pose 
 **Language-Guided Quadruped Navigation — City University of Hong Kong**<br>
 2024–2025 · Final-year project
 
-Adapted a recurrent vision-language navigation model for a simulated Unitree Go2 and collected 869 expert trajectories. [Project and code](/projects/fyp-navigator)
+Adapted a recurrent vision-language navigation model for a simulated Unitree Go2 and collected 869 expert trajectories. [Project and code](https://github.com/Kenn3o3/FYP-Navigator)
 
 **Topological and Image-Goal Navigation — University of Tennessee, Knoxville**<br>
 Summer 2024 · REU–RECSEM
@@ -57,4 +57,4 @@ Studied topological map-based memory for legged robot image-goal navigation usin
 - Second of 23 teams, WACV 2025 Elderly Action Recognition Challenge.
 - Top 5.4% worldwide, IEEEXtreme 18.0, 2024.
 
-The [full CV](/files/kenny-wong-cv.pdf) includes publication details and technical skills. Updated December 2026.
+The [full CV]({{ site.author.cv | relative_url }}) includes publication details and technical skills. Updated December 2026.

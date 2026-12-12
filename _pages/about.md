@@ -2,7 +2,7 @@
 layout: research
 permalink: /
 title: "Kenny Wong (Wong Lik Hang Kenny) – Robot Learning at CUHK"
-description: "Kenny Wong (Wong Lik Hang Kenny) studies robot learning at The Chinese University of Hong Kong. Find his publications, code, and CV."
+description: "Kenny Wong (Wong Lik Hang Kenny) studies energy- and data-efficient robot learning for dexterous, contact-rich manipulation at CUHK. Publications, projects, and CV."
 author_profile: false
 redirect_from:
   - /about/
@@ -16,17 +16,19 @@ redirect_from:
       <p><span>MPhil in Computer Science &amp; Engineering</span><br>The Chinese University of Hong Kong</p>
     </div>
     <h1 id="home-title">Kenny Wong <span lang="zh">王力恒</span></h1>
-    <p class="profile-focus">I study how robots use <em>vision and touch</em> to handle objects and learn new tasks from a few demonstrations.</p>
+    <p class="profile-focus">I study energy- and data-efficient robot learning for <em>contact-rich manipulation</em>, with a focus on safety, robustness, and dexterity.</p>
     <p class="advisor">I’m advised by <a href="https://www.cse.cuhk.edu.hk/~qdou/">Prof. Qi Dou</a> at CUHK.</p>
     <div class="profile-links">
       <a href="mailto:klhwong3@outlook.com">Email</a>
       <a href="{{ site.author.googlescholar }}">Google Scholar</a>
       <a href="https://github.com/Kenn3o3">GitHub</a>
       <a href="https://orcid.org/0009-0004-3599-1649">ORCID</a>
+      <a href="{{ site.author.resume | relative_url }}" title="One-page resume (PDF)">Resume</a>
+      <a href="{{ site.author.cv | relative_url }}" title="Academic CV (PDF)">CV</a>
     </div>
   </div>
   <div class="research-atmosphere" data-human-model="{{ '/files/research/human.glb' | relative_url }}?v={{ site.research_versions.models }}" data-robot-model="{{ '/files/research/unitree-g1.glb' | relative_url }}?v={{ site.research_versions.models }}">
-    <span class="tactile-mark" aria-hidden="true"></span>
+    <span class="kw-mark" aria-hidden="true"></span>
     <div class="research-figures" aria-hidden="true"></div>
     <span class="ticks" aria-hidden="true"></span><span class="ticks bottom" aria-hidden="true"></span>
   </div>
@@ -43,13 +45,14 @@ redirect_from:
 <div class="academic-columns">
   <div class="academic-primary">
     <section id="selected-work" class="academic-section" aria-labelledby="work-title">
-      <div class="academic-section-heading"><h2 id="work-title">Selected work</h2><a href="{{ '/publications/' | relative_url }}">All publications ↗</a></div>
+      <div class="academic-section-heading"><h2 id="work-title">Selected Works</h2><a href="{{ '/publications/' | relative_url }}">All publications ↗</a></div>
 
-      {% include project-list.html publications_only=true limit=2 %}
+      {% assign selected = site.projects | where: 'featured', true %}
+      {% include project-list.html projects=selected %}
     </section>
     {% include research-interests.html %}
     <section id="experience" class="academic-section experience-section" aria-labelledby="experience-title">
-      <div class="academic-section-heading"><h2 id="experience-title">Research &amp; experience</h2><a href="{{ '/files/kenny-wong-cv.pdf' | relative_url }}">Full CV ↗</a></div>
+      <div class="academic-section-heading"><h2 id="experience-title">Research &amp; experience</h2><a href="{{ site.author.cv | relative_url }}">Full CV ↗</a></div>
       <dl class="experience-list">
         <div><dt><span>2025–present</span>{% include institution-mark.html institution='cuhk' %}</dt><dd><strong>Visuotactile robot learning · CUHK</strong><p>Visual-tactile policies, dual-Franka demonstration collection, VR teleoperation, synchronized sensing, and policy deployment. Supervised by Prof. Qi Dou.</p></dd></div>
         <div><dt><span>Summer 2024</span>{% include institution-mark.html institution='utk' %}</dt><dd><strong>Undergraduate researcher · University of Tennessee, Knoxville</strong><p>REU / RECSEM. Topological and image-goal navigation for legged robots using Habitat-Sim and Isaac Sim.</p></dd></div>

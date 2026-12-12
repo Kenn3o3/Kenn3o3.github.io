@@ -11,14 +11,14 @@ locale                   : "en-US"
 title                    : "Wong Lik Hang Kenny"
 title_separator          : "-"
 name                     : &name "Wong Lik Hang Kenny"
-description              : &description "Kenny Wong (Wong Lik Hang Kenny), MPhil student at CUHK with Prof. Qi Dou. Research in robot learning, visuotactile manipulation, and data-efficient policy adaptation."
+description              : &description "Kenny Wong (Wong Lik Hang Kenny), MPhil student at CUHK with Prof. Qi Dou. Research on safe, robust, and dexterous contact-rich manipulation with efficient use of energy and data."
 url                      : https://kenn3o3.github.io
 baseurl                  : "" # the subpath of your site, e.g. "/blog"
 repository               : "Kenn3o3/Kenn3o3.github.io"
 
 # Bump only the affected group when publishing new assets.
 research_versions:
-  styles: 2
+  styles: 3
   scripts: 2
   models: 1
 
@@ -33,6 +33,7 @@ author:
   bio              : "MPhil student at CUHK. Robot learning and visuotactile manipulation."
   discord          : "wonglikhangkenny"
   cv               : "/files/kenny-wong-cv.pdf"
+  resume           : "/files/kenny-wong-resume.pdf"
   location         : "Hong Kong SAR"
   employer         : "The Chinese University of Hong Kong"
   uri              : # URL
@@ -341,6 +342,7 @@ whitelist:
   - jekyll-sitemap
   - jekyll-gist
   - jekyll-feed
+  - jekyll-redirect-from
   - jemoji
 
 
