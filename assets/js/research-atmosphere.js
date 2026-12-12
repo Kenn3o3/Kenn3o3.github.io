@@ -5,7 +5,8 @@
 
   const host = wrapper.querySelector('.research-figures');
   const contact = document.querySelector('#contact');
-  const sidebar = document.querySelector('.academic-sidebar');
+  const signature = contact.querySelector('.signature-slot');
+  const header = document.querySelector('.research-header');
   const sourceURL = new URL(document.currentScript.src);
   const sceneURL = new URL('research-3d.min.js', sourceURL);
   sceneURL.search = sourceURL.search;
@@ -50,26 +51,26 @@
   function measure() {
     const box = wrapper.getBoundingClientRect();
     const art = host.getBoundingClientRect();
-    const right = sidebar.getBoundingClientRect();
-    const end = contact.getBoundingClientRect();
+    const mark = signature.getBoundingClientRect();
+    const headerHeight = header.offsetHeight;
     const width = document.documentElement.clientWidth;
     const compact = stacked.matches;
     start = Math.max(0, scrollY + box.bottom - innerHeight);
     span = compact ? 145 : 76;
     const bottom = Math.max(1, document.documentElement.scrollHeight - innerHeight - start - span);
+    const centerY = (headerHeight + innerHeight) / 2;
+    const markY = scrollY + mark.top + mark.height / 2 - start - span;
+    // In a short landscape viewport the signature passes the center before
+    // the end of the page. Finish the morph there and let it move with Contact.
+    const landing = Math.min(bottom, markY - centerY);
     const diameter = Math.min(art.width, art.height) * .8;
-    const radius = compact ? Math.min(width * .52, 240) : Math.min(385, width * .25, innerHeight * .42);
     layout = {
-      width: art.width, height: art.height, bottom, compact,
-      enterSpan: Math.min(compact ? 345 : 510, bottom * .38),
-      exitSpan: Math.min(compact ? 220 : 400, bottom * .36),
-      contentEdge: right.right,
-      x: art.left + art.width / 2, y: scrollY + art.top + art.height / 2 - start - span,
-      edge: Math.min(width + radius * .12, right.right + Math.max(radius * .45, (width - right.right) / 2)),
-      radius, scale: radius * 2 / diameter,
-      finalX: right.left + right.width / 2,
-      finalY: scrollY + end.bottom - (bottom + start + span) - (compact ? 44 : end.height / 2),
-      finalScale: (compact ? 120 : Math.min(214, right.width * .72)) / diameter
+      width: art.width, height: art.height, bottom, compact, centerY, markY, landing,
+      enterSpan: Math.min(compact ? 345 : 510, landing * .38),
+      exitSpan: Math.min(compact ? 315 : 470, landing * .36, innerHeight * .53),
+      startY: scrollY + art.top + art.height / 2 - start - span,
+      scale: Math.min(700, width * .82, Math.max(1, innerHeight - headerHeight) * .84) / diameter,
+      finalScale: mark.width / diameter
     };
     readScroll();
     if (placed) requestRender();
@@ -77,10 +78,10 @@
 
   function readScroll() {
     const value = unit((scrollY - start) / span);
-    const { bottom, compact, enterSpan, exitSpan } = layout;
+    const { bottom, landing, enterSpan, exitSpan } = layout;
     let offset = reduced.matches ? 0 : Math.min(bottom, Math.max(0, scrollY - start - span));
-    // Keep the middle of a long mobile page static, even while scrolling.
-    if (compact && offset >= enterSpan && offset <= bottom - exitSpan) offset = bottom / 2;
+    // The sphere holds one pose throughout the reading area, including during scroll.
+    if (offset >= enterSpan && offset <= landing - exitSpan) offset = enterSpan;
     if (target === value && distance === offset) return;
     target = value;
     distance = offset;
@@ -96,23 +97,20 @@
       }
       return;
     }
-    const { width, height, bottom, compact, x, y, edge, radius, scale, finalX, finalY, finalScale } = layout;
-    const enter = smooth(distance / layout.enterSpan);
-    const travel = compact ? .5 : distance / bottom;
-    const finish = smooth(1 - (bottom - distance) / layout.exitSpan);
-    const cx = mix(mix(x, edge + radius * .08 * Math.sin(travel * 5), enter), finalX, finish);
-    const middleY = mix(y, innerHeight * (.46 + .19 * travel), enter);
-    // On a phone, approach the signature from below the links as they rise.
-    const cy = compact ? mix(middleY, finalY + bottom - distance, smooth(2 * finish)) : mix(middleY, finalY, finish);
-    const size = mix(mix(1, scale, enter), finalScale, finish);
-    const fade = smooth(enter * 2.75);
-    const tint = mix(1, compact ? .18 : .54, fade);
-    const boundary = compact ? -.25 : 2 * (layout.contentEdge - cx) / (width * size);
-    scene.setBackground(true, compact ? 0 : travel * 2.5, finish, fade * (1 - finish), boundary);
+    const { width, height, compact, landing, enterSpan, exitSpan, startY, centerY, scale, markY, finalScale } = layout;
+    const enter = smooth(distance / enterSpan);
+    const finish = smooth(1 - (landing - distance) / exitSpan);
+    // Stay on the masthead axis. Land in the reserved space above Contact,
+    // then scroll together with the signature so it never crosses the links.
+    const cy = mix(mix(startY, centerY, enter), markY - distance, smooth(finish * 1.8));
+    const size = mix(mix(1, scale, enter), finalScale, smooth(finish * 1.33));
+    const fade = smooth(enter * 2.3);
+    const ink = mix(1, compact ? .08 : .13, fade);
+    scene.setBackground(true, finish, fade * (1 - finish));
     canvas.style.width = width + 'px';
     canvas.style.height = height + 'px';
-    canvas.style.transform = `translate3d(${cx - width / 2}px, ${cy - height / 2}px, 0) scale(${size})`;
-    canvas.style.opacity = mix(tint, .92, finish ** (compact ? 5 : 3));
+    canvas.style.transform = `translate3d(-50%, ${cy - height / 2}px, 0) scale(${size})`;
+    canvas.style.opacity = mix(ink, .94, smooth((finish - .42) / .54));
     placed = true;
   }
 
@@ -145,7 +143,7 @@
     scene.render(reduced.matches ? 0 : clock, reduced.matches);
   }
 
-  // Only the greeting needs an idle loop. In the margin, motion is driven
+  // Only the greeting needs an idle loop. Background motion is driven
   // by native scroll events and stops completely while the reader is still.
   function tick(now) {
     frame = 0;

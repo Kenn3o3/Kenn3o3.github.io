@@ -11,11 +11,13 @@ redirect_from:
 
 <section class="academic-profile" aria-labelledby="home-title">
   <div class="profile-copy">
+    <h1 id="home-title"><span class="given-name">Kenny</span> Wong <span lang="zh">王力恒</span></h1>
     <div class="profile-role">
       <img src="{{ '/images/profile_pic-336.webp' | relative_url }}" width="56" height="56" alt="Kenny Wong">
-      <p><span>MPhil in Computer Science &amp; Engineering</span><br>The Chinese University of Hong Kong</p>
+      <p><span>MPhil in Computer Science &amp; Engineering</span> The Chinese University of Hong Kong</p>
     </div>
-    <h1 id="home-title">Kenny Wong <span lang="zh">王力恒</span></h1>
+  </div>
+  <div class="profile-summary">
     <p class="profile-focus">I study energy- and data-efficient robot learning for <em>contact-rich manipulation</em>, with a focus on safety, robustness, and dexterity.</p>
     <p class="advisor">I’m advised by <a href="https://www.cse.cuhk.edu.hk/~qdou/">Prof. Qi Dou</a> at CUHK.</p>
     <div class="profile-links">
@@ -51,14 +53,6 @@ redirect_from:
       {% include project-list.html projects=selected %}
     </section>
     {% include research-interests.html %}
-    <section id="experience" class="academic-section experience-section" aria-labelledby="experience-title">
-      <div class="academic-section-heading"><h2 id="experience-title">Research &amp; experience</h2><a href="{{ site.author.cv | relative_url }}">Full CV ↗</a></div>
-      <dl class="experience-list">
-        <div><dt><span>2025–present</span>{% include institution-mark.html institution='cuhk' %}</dt><dd><strong>Visuotactile robot learning · CUHK</strong><p>Visual-tactile policies, dual-Franka demonstration collection, VR teleoperation, synchronized sensing, and policy deployment. Supervised by Prof. Qi Dou.</p></dd></div>
-        <div><dt><span>Summer 2024</span>{% include institution-mark.html institution='utk' %}</dt><dd><strong>Undergraduate researcher · University of Tennessee, Knoxville</strong><p>REU / RECSEM. Topological and image-goal navigation for legged robots using Habitat-Sim and Isaac Sim.</p></dd></div>
-        <div><dt><span>2023–2024</span>{% include institution-mark.html institution='bea' %}</dt><dd><strong>Student Programmer · The Bank of East Asia</strong><p>Java / SQL automation and testing tools for banking operations.</p></dd></div>
-      </dl>
-    </section>
   </div>
   <aside class="academic-sidebar" aria-label="News and academic background">
     <section id="news"><h2>News</h2><ul class="compact-news">
@@ -81,5 +75,14 @@ redirect_from:
     <section><h2>Honors</h2><ul class="honors-list"><li><strong>2nd / 23 teams</strong><br>WACV 2025 Elderly Action Recognition Challenge</li><li><strong>Top 5.4% worldwide</strong><br>IEEEXtreme 18.0, 2024</li><li>Shanghai Commercial Bank Scholarship, 2024–25</li><li>InfoTech Job Market Driven Scholarship, 2024–25</li></ul></section>
   </aside>
 </div>
+
+<section id="experience" class="academic-section experience-section" aria-labelledby="experience-title">
+  <div class="academic-section-heading"><h2 id="experience-title">Research &amp; experience</h2><a href="{{ site.author.cv | relative_url }}">Full CV ↗</a></div>
+  <dl class="experience-list">
+    <div><dt><span>2025–present</span>{% include institution-mark.html institution='cuhk' %}</dt><dd><strong>Visuotactile robot learning · CUHK</strong><p>Visual-tactile policies, dual-Franka demonstration collection, VR teleoperation, synchronized sensing, and policy deployment. Supervised by Prof. Qi Dou.</p></dd></div>
+    <div><dt><span>Summer 2024</span>{% include institution-mark.html institution='utk' %}</dt><dd><strong>Undergraduate researcher · University of Tennessee, Knoxville</strong><p>REU / RECSEM. Topological and image-goal navigation for legged robots using Habitat-Sim and Isaac Sim.</p></dd></div>
+    <div><dt><span>2023–2024</span>{% include institution-mark.html institution='bea' %}</dt><dd><strong>Student Programmer · The Bank of East Asia</strong><p>Java / SQL automation and testing tools for banking operations.</p></dd></div>
+  </dl>
+</section>
 
 {% include contact-links.html %}

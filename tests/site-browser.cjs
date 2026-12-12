@@ -77,17 +77,19 @@ async function checkBannerGrid(page, width) {
 }
 
 async function checkHeroLayout(page, width) {
-  const { profile, art, banner, work, interests } = await page.evaluate(() => {
+  const { profile, summary, art, banner, work, interests } = await page.evaluate(() => {
     const box = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
-    return { profile: box('.profile-copy'), art: box('.research-atmosphere'), banner: box('.experiment-banner'),
+    return { profile: box('.profile-copy'), summary: box('.profile-summary'), art: box('.research-atmosphere'), banner: box('.experiment-banner'),
       work: box('#selected-work'), interests: box('#research-interests') };
   });
   assert.ok(art.width && art.height && art.bottom <= banner.top && banner.bottom <= work.top, 'The artwork, recordings and selected works should occupy separate areas');
   assert.ok(work.bottom <= interests.top, 'Selected works should precede the longer research description');
+  assert.ok(Math.abs(art.left + art.right - width) <= 2, 'The greeting should start on the centerline');
   if (width > 800) {
-    assert.ok(profile.right <= art.left && profile.bottom > art.top && profile.top < art.bottom, 'Desktop artwork should sit beside the profile');
+    assert.ok(profile.right <= art.left && art.right <= summary.left && profile.bottom > art.top && summary.top < art.bottom,
+      'Desktop artwork should sit between the identity and research summary');
   } else {
-    assert.ok(profile.bottom <= art.top, 'Mobile artwork should sit below the profile');
+    assert.ok(profile.bottom <= summary.top && summary.bottom <= art.top, 'Mobile artwork should sit below the profile');
   }
 }
 
@@ -814,19 +816,25 @@ async function checkScrollArtwork(page, width) {
   await scroll(880);
   await page.waitForSelector('.research-figures[data-background]');
   await checkSceneAffordance(page, false);
-  const margin = await page.evaluate(() => {
+  const centered = await page.evaluate(() => {
     const c = window.__heroCanvas, rect = c.getBoundingClientRect();
+    const diameter = .8 * Math.min(rect.width, rect.height);
+    const top = document.querySelector('.research-header').offsetHeight;
     return c.isConnected && document.querySelectorAll('canvas').length === 1 &&
       getComputedStyle(c).pointerEvents === 'none' && getComputedStyle(c).position === 'fixed' &&
-      rect.left < innerWidth && rect.right > innerWidth && rect.bottom > 0 && rect.top < innerHeight;
+      Math.abs(rect.left + rect.right - innerWidth) < 2 && Math.abs(rect.top + rect.bottom - innerHeight - top) < 2 &&
+      diameter < Math.min(innerWidth, innerHeight - top) && Number(getComputedStyle(c).opacity) <= .15;
   });
-  assert.ok(margin, 'The original canvas should extend past the right margin without intercepting clicks');
+  assert.ok(centered, 'The complete background globe should stay centered, faint and transparent to clicks');
   await checkNoOverflow(page, width, 'Particle background');
   await settleScene(page);
   const draws = () => page.evaluate(() => window.__waveProbe.points);
   const idle = await draws();
   await settleScene(page);
   assert.equal(await draws(), idle, 'The background must stop rendering when scrolling stops');
+  await scroll(1120);
+  await settleScene(page);
+  assert.equal(await draws(), idle, 'Scrolling through the reading area must reuse a single still frame');
   await scroll(await page.evaluate(() => document.documentElement.scrollHeight));
   await settleScene(page);
   const frame = await captureScenePixels(page, () => page.evaluate(() => window.dispatchEvent(new Event('themechange'))));
@@ -840,9 +848,11 @@ async function checkScrollArtwork(page, width) {
       else right++;
     }
     const rect = window.__heroCanvas.getBoundingClientRect();
-    return { left, right, outside, center: rect.top + rect.height / 2 };
+    const slot = document.querySelector('.signature-slot').getBoundingClientRect();
+    return { left, right, outside, center: rect.top + rect.height / 2,
+      centered: Math.abs(rect.left + rect.right - innerWidth) < 2 && Math.abs(rect.top + rect.bottom - slot.top - slot.bottom) < 2 };
   }, frame);
-  assert.ok(mark.left > 500 && mark.right > 500 && !mark.outside && mark.center > 0 && mark.center < page.viewport().height,
+  assert.ok(mark.centered && mark.left > 500 && mark.right > 500 && !mark.outside && mark.center > 0 && mark.center < page.viewport().height,
     'Both halves of the wide KW mark should replace the round globe at Contact');
   await page.screenshot({ path: path.join(output, `scene-contact-${width}.png`) });
   await scroll(0);

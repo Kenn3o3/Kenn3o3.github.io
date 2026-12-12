@@ -46,7 +46,7 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const fusionUniforms = {
     fusion: { value: 0 }, globeAngle: { value: 0 }, formationMatrix: { value: figures.matrixWorld },
-    initials: { value: 0 }, marginFade: { value: 0 }, contentEdge: { value: 0 }
+    initials: { value: 0 }, veil: { value: 0 }
   };
   const random = sequence(surfaces.globeSeed);
 
@@ -125,8 +125,7 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
         uniform float fusion;
         uniform float globeAngle;
         uniform float initials;
-        uniform float marginFade;
-        uniform float contentEdge;
+        uniform float veil;
         uniform float flowDirection;
         uniform mat4 formationMatrix;
         attribute vec4 globePoint;
@@ -179,6 +178,8 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
             float front = normalize(target).z;
             float rimFade = mix(.44, 1.0, smoothstep(0.0, .46, abs(front)));
             globeLight = mix(.18, .92, smoothstep(-.48, .68, front)) * globePoint.w * rimFade;
+            // Let the quiet outline carry the shape, keeping the center clear for type.
+            globeLight *= mix(1.0, .29 + .71 * (1.0 - smoothstep(.08, .8, abs(front))), veil);
             vec3 center = (viewMatrix * vec4(0.0, .05, 0.0, 1.0)).xyz;
             float arc = sin(3.14159265 * merge);
             vec3 offset = mix(viewPosition.xyz - center, target, merge);
@@ -202,8 +203,6 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
           viewPosition.z += influence * mouseRadius * .25;
           vec4 projected = projectionMatrix * viewPosition;
           vec2 screen = projected.xy / projected.w;
-          // Let the silhouette show through the margin, feather it under text.
-          globeLight *= mix(1.0, .24 + .76 * smoothstep(-.15, .1, screen.x - contentEdge), marginFade);
           float extent = mix(max(abs(screen.x), abs(screen.y)), length(screen * vec2(1.0, .88)), backdrop);
           float spread = smoothstep(mix(.65, .62, backdrop), 1.0, extent) * mix(1.0, .8, backdrop) * (1.0 - merge);
           vec2 grain = fract(sin(vec2(dot(position, vec3(12.9898, 78.233, 37.719)),
@@ -214,7 +213,7 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
           vec2 edge = abs(gl_Position.xy / gl_Position.w);
           float fadeExtent = mix(max(edge.x, edge.y), length(edge * vec2(1.0, .88)), backdrop);
           edgeFade = 1.0 - smoothstep(mix(mix(.72, .45, backdrop), .92, merge), .99, fadeExtent);
-          gl_PointSize = pointSize * pixelRatio * (1.0 + .18 * merge + .25 * sin(3.14159265 * merge) - .23 * initials - .36 * marginFade);
+          gl_PointSize = pointSize * pixelRatio * (1.0 + .18 * merge + .25 * sin(3.14159265 * merge) - .23 * initials - .4 * veil);
         }`,
       fragmentShader: `
         uniform vec3 pointColor;
@@ -344,7 +343,7 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
 
   const initial = { yaw: -.3, pitch: -.04 };
   let { yaw, pitch } = initial;
-  let progress = 0, spin = 0, background = false;
+  let progress = 0, background = false;
   let drag = null, lost = false;
   let lastTime = 0, viewWidth = 0, viewHeight = 0;
   const degrees = radians => Math.round(radians * 180 / Math.PI);
@@ -385,7 +384,7 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
     if (lost) return;
     const delta = Math.min(Math.max((time - lastTime) / 1000, 0), .08);
     lastTime = time;
-    fusionUniforms.globeAngle.value = time * .00019 + spin;
+    fusionUniforms.globeAngle.value = time * .00019;
     const target = pointer.active && !drag ? 1 : 0;
     pointer.strength = reduced ? target : pointer.strength + (target - pointer.strength) * (1 - Math.exp(-delta * 16));
     if (!target && pointer.strength < .002) pointer.strength = 0;
@@ -445,11 +444,9 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
     clearPointer(true);
     updateFraming(); announce();
   }
-  function setBackground(enabled, angle = 0, initials = 0, fade = 0, edge = 0) {
-    spin = angle;
+  function setBackground(enabled, initials = 0, fade = 0) {
     fusionUniforms.initials.value = initials;
-    fusionUniforms.marginFade.value = fade;
-    fusionUniforms.contentEdge.value = edge;
+    fusionUniforms.veil.value = fade;
     if (background === enabled) return;
     background = enabled;
     if (density() !== renderer.getPixelRatio()) sizeBuffer(density());
