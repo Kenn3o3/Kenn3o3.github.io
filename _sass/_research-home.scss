@@ -1,0 +1,165 @@
+.academic-profile {
+  display: grid; grid-template-columns: 58fr 42fr; align-items: center; gap: 30px; margin: 48px 0;
+}
+.profile-role {
+  display: flex; align-items: center; gap: 15px; font-size: 14px; line-height: 1.6; color: var(--mid);
+  span { color: var(--fg); }
+  img { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; object-position: 50% 36%; }
+}
+.profile-copy h1 {
+  margin: 21px 0 17px; font-size: clamp(60px, 6.6vw, 96px);
+  span { font: 400 24px/1.3 "Noto Serif CJK SC", "Songti SC", serif; color: var(--mid); letter-spacing: .08em; margin-left: 5px; white-space: nowrap; }
+}
+.profile-focus {
+  max-width: 558px; font-size: 22px; line-height: 1.46; letter-spacing: -.42px; text-wrap: balance;
+  em { white-space: nowrap; font: italic 1.13em/1 var(--serif); color: var(--accent); }
+}
+.advisor {
+  color: var(--mid); font-size: 16px; margin-top: 13px;
+  a { color: inherit; text-decoration: underline; text-decoration-color: var(--line); }
+  a:hover { color: var(--accent); }
+}
+.profile-links {
+  display: flex; flex-wrap: wrap; margin-top: 25px; gap: 8px 26px; font-size: 14px;
+  a { color: var(--fg); white-space: nowrap; }
+  a::after { content: " ↗"; color: var(--accent); }
+}
+.research-atmosphere {
+  position: relative; height: 390px; min-width: 0;
+  &::before {
+    position: absolute; content: ""; inset: 0;
+    background: radial-gradient(circle, var(--accent) .8px, transparent 1px) center / 17px 17px;
+    opacity: .2; mask-image: radial-gradient(ellipse, rgba(0,0,0,.35) 17%, black 68%, transparent);
+  }
+  .tactile-mark { position: absolute; inset: 0; margin: auto; width: 36%; opacity: .6; }
+  &[data-scene="ready"] .tactile-mark { visibility: hidden; }
+  &[data-scene="ready"] .research-figures { visibility: visible; opacity: 1; }
+  &.is-orbiting .research-figures { cursor: grabbing; }
+}
+.research-figures {
+  position: absolute; inset: 1% 0 0; visibility: hidden; opacity: 0; touch-action: pan-y pinch-zoom; cursor: grab;
+  canvas { display: block; width: 100%; height: 100%; }
+}
+.ticks {
+  position: absolute; inset: 0 0 auto; display: flex; justify-content: space-between; pointer-events: none;
+  &.bottom { inset: auto 0 0; }
+  &::before, &::after {
+    content: ""; width: 13px; height: 13px; opacity: .62;
+    background: linear-gradient(var(--mid),var(--mid)) center / 100% 1px no-repeat,
+                linear-gradient(var(--mid),var(--mid)) center / 1px 100% no-repeat;
+  }
+}
+.experiment-banner {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px;
+  video { display: block; width: 100%; aspect-ratio: 8 / 3; object-fit: cover; }
+}
+.banner-caption {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 18px; margin-bottom: 13px;
+  font-size: 14px; line-height: 1.4; color: var(--mid);
+  b { font: 600 12px/1.5 var(--mono); letter-spacing: .8px; text-transform: uppercase; color: var(--accent); }
+  span { height: 1px; flex: 1; background: var(--line); }
+}
+.academic-columns {
+  display: grid; grid-template-columns: minmax(0, 2.5fr) minmax(0, 1fr); gap: 6%; align-items: start; margin-top: 46px;
+}
+.academic-section-heading, .academic-sidebar h2 {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+  padding-bottom: 16px; border-bottom: 1px solid var(--line);
+  a { white-space: nowrap; font-size: 14px; }
+}
+.academic-section + .academic-section, .academic-sidebar section + section { margin-top: 46px; }
+.academic-sidebar {
+  ul { padding: 0; list-style: none; }
+  > section > p, .compact-records li, .honors-list li { margin-top: 18px; color: var(--mid); }
+  strong { color: var(--fg); }
+}
+.compact-news li {
+  display: grid; grid-template-columns: 75px 1fr; gap: 16px; padding: 23px 0; border-bottom: 1px solid var(--line);
+}
+.compact-news time, .record-date, .experience-list dt {
+  color: var(--mid); font: 12px/2 var(--mono); text-transform: uppercase;
+}
+.older-news summary { width: fit-content; padding: 16px 0 0; color: var(--accent); font-size: 14px; }
+.institution-mark {
+  display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 2px; background: white;
+  img { width: 100%; height: 100%; object-fit: contain; }
+  &--bea { width: 100%; }
+}
+.institution-heading { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 14px; }
+.record-date { display: block; }
+.research-topic {
+  margin-top: 25px; max-width: 80ch;
+  h3 { font-size: 18px; letter-spacing: -.3px; }
+  p { margin-top: 7px; font-size: 16px; line-height: 1.67; color: var(--mid); }
+}
+.research-emphasis { color: var(--fg); font-weight: 600; }
+.experience-list {
+  > div { display: grid; grid-template-columns: 110px 1fr; gap: 26px; align-items: center; padding: 22px 0; border-bottom: 1px solid var(--line); }
+  dt { display: flex; flex-direction: column-reverse; align-items: center; gap: 6px; text-align: center; }
+  p { margin-top: 5px; color: var(--mid); }
+}
+.research-contact { margin-top: 46px; }
+.research-contact h2 { font-size: 30px; }
+.contact-links {
+  position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px;
+  width: fit-content; max-width: 100%; margin-top: 16px;
+  > a, summary { display: flex; gap: 7px; align-items: center; padding: 7px 0; color: var(--accent); }
+  summary { list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  > a img, summary img { width: 17px; height: 17px; filter: var(--icon); }
+  details[open] summary span { transform: rotate(180deg); }
+}
+.contact-popover {
+  position: absolute; z-index: 5; bottom: calc(100% + 8px); right: 0; width: 280px; max-width: 100%; padding: 20px;
+  background: var(--bg); border: 1px solid var(--line); box-shadow: 0 9px 28px rgba(0,0,0,.12); text-align: center;
+  h4 { margin-bottom: 12px; }
+  p { margin: 8px 0; font-size: 14px; }
+  code { display: block; margin: 10px 0; padding: 8px 4px; background: var(--surface); overflow-wrap: anywhere; user-select: all; }
+  .contact-qr { width: 224px; height: auto; background: white; }
+  .copy-contact { width: 100%; padding: 8px; color: var(--bg); background: var(--accent); }
+  .copy-status:empty { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .research-figures { transition: opacity .32s ease-out; }
+  .profile-links a, .academic-section-heading a {
+    background: linear-gradient(var(--accent),var(--accent)) left bottom / 0 1px no-repeat;
+    transition: background-size .2s;
+    &:hover { text-decoration: none; background-size: 100% 1px; }
+  }
+}
+@media (max-width: 1100px) {
+  .research-figures { pointer-events: none; }
+  .compact-news li { display: block; padding: 16px 0; }
+  .academic-columns { gap: 4%; }
+  .profile-links { column-gap: 15px; }
+}
+@media (max-width: 800px) {
+  .academic-profile { display: flex; flex-direction: column; align-items: stretch; gap: 19px; margin: 27px 0 24px; }
+  .profile-role {
+    font-size: 12px; gap: 11px; line-height: 1.48;
+    img { width: 44px; height: 44px; }
+  }
+  .profile-copy h1 {
+    font-size: clamp(39px, 13.5vw, 67px); margin: 16px 0 11px;
+    span { font-size: 16px; margin-left: 3px; }
+  }
+  .profile-focus { font-size: 17px; letter-spacing: -.23px; }
+  .advisor { font-size: 14px; margin-top: 9px; }
+  .profile-links { margin-top: 16px; justify-content: space-between; gap: 6px; font-size: 13px; }
+  .research-atmosphere { height: 220px; }
+  .research-figures { inset: 0; width: 90%; margin: auto; }
+  .experiment-banner { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .banner-caption { margin-bottom: 8px; gap: 8px; font-size: 11px; b { font-size: 11px; } }
+  .academic-columns { display: block; margin-top: 28px; }
+  .academic-sidebar, .academic-section + .academic-section, .academic-sidebar section + section, .research-contact { margin-top: 32px; }
+  .academic-section-heading, .academic-sidebar h2 { padding-bottom: 12px; a { font-size: 12px; } }
+  .compact-news li { display: grid; }
+  .experience-list > div { grid-template-columns: 78px 1fr; gap: 15px; }
+  .experience-list dt { font-size: 11px; }
+  .contact-links { width: 100%; font-size: 14px; gap: 8px 17px; }
+}
+@media (max-width: 380px) {
+  .profile-links { display: grid; grid-template-columns: 1fr 1.2fr; font-size: 14px; }
+  .banner-caption { font-size: 10px; b { font-size: 10px; } }
+  .academic-section-heading h2 { font-size: 27px; }
+}

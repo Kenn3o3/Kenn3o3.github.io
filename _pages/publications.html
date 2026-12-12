@@ -4,7 +4,17 @@ title: "Publications"
 description: "Research publications by Kenny Wong in robot learning, visuotactile manipulation, flow matching, and embodied AI, with papers, code and posters."
 permalink: /publications/
 author_profile: false
+custom_heading: true
 ---
 
-<p>Research in robot learning and embodied AI. Find papers, code, posters, and citation files below, or visit <a href="{{ site.author.googlescholar }}">Google Scholar</a>.</p>
-{% include project-list.html publications_only=true %}
+<header class="interior-heading publications-heading">
+  <h1>{{ page.title }}</h1>
+  <a href="{{ site.author.googlescholar }}">Google Scholar ↗</a>
+</header>
+{% assign years = site.projects | where: 'publication', true | group_by_exp: 'project', "project.date | date: '%Y'" | sort: 'name' | reverse %}
+{% for year in years %}
+  <section class="publication-year" aria-labelledby="year-{{ year.name }}">
+    <h2 id="year-{{ year.name }}">{{ year.name }}</h2>
+    {% include project-list.html projects=year.items show_method=true %}
+  </section>
+{% endfor %}

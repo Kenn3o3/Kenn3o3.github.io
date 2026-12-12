@@ -61,27 +61,34 @@ async function checkBannerGrid(page, width) {
   assert.equal(captions.length, 1, 'The continuous banner should have one shared caption');
   assert.ok(/vision/i.test(captions[0]) && /tactile/i.test(captions[0]), 'The shared banner caption should identify Vision and Tactile');
   assert.ok(Math.max(...panels.map(panel => panel.width)) - Math.min(...panels.map(panel => panel.width)) <= 1, 'Task panels must have equal widths');
-  const columns = width > 760 ? 4 : 2;
-  for (let i = 1; i < columns; i++) {
-    assert.ok(Math.abs(panels[i - 1].right - panels[i].left) <= 1 && Math.abs(panels[i].top - panels[0].top) <= 1, 'Banner panels should meet without gaps within the first row');
-  }
-  if (columns === 2) {
-    assert.ok(Math.abs(panels[2].top - panels[0].bottom) <= 1 && Math.abs(panels[2].top - panels[3].top) <= 1, 'Mobile banner rows should meet without gaps');
-    assert.ok(Math.abs(panels[2].right - panels[3].left) <= 1, 'Mobile banner panels should meet without a gap in the second row');
-    assert.ok(Math.abs(panels[0].left - panels[2].left) <= 1 && Math.abs(panels[1].left - panels[3].left) <= 1, 'Mobile banner columns should align');
+  const columns = width > 800 ? 4 : 2;
+  for (let i = 1; i < panels.length; i++) {
+    const panel = panels[i];
+    if (i % columns) {
+      const previous = panels[i - 1];
+      assert.ok(Math.abs(panel.left - previous.right - 2) <= 1 && Math.abs(panel.top - previous.top) <= 1, 'Adjacent tasks should share a thin vertical divider');
+    }
+    if (i >= columns) {
+      const above = panels[i - columns];
+      assert.ok(Math.abs(panel.top - above.bottom - 2) <= 1 && Math.abs(panel.left - above.left) <= 1, 'Mobile task columns should align across the horizontal divider');
+    }
   }
   return panels;
 }
 
-async function checkCanvasResolution(page) {
-  await page.waitForSelector('canvas.research-stars[data-ready="true"]');
-  const resolution = await page.$eval('canvas.research-stars', canvas => {
-    const rect = canvas.getBoundingClientRect();
-    return { devicePixelRatio, cssWidth: rect.width, cssHeight: rect.height, backingWidth: canvas.width, backingHeight: canvas.height };
+async function checkHeroLayout(page, width) {
+  const { profile, art, banner, work, interests } = await page.evaluate(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+    return { profile: box('.profile-copy'), art: box('.research-atmosphere'), banner: box('.experiment-banner'),
+      work: box('#selected-work'), interests: box('#research-interests') };
   });
-  assert.ok(resolution.cssWidth > 0 && resolution.cssHeight > 0, 'Decorative canvas should occupy its research area');
-  assert.ok(resolution.backingWidth >= resolution.cssWidth * 2 - 1 && resolution.backingHeight >= resolution.cssHeight * 2 - 1, 'Research canvas should retain at least 2× backing resolution');
-  (report.canvasResolution ||= []).push(resolution);
+  assert.ok(art.width && art.height && art.bottom <= banner.top && banner.bottom <= work.top, 'The artwork, recordings and selected works should occupy separate areas');
+  assert.ok(work.bottom <= interests.top, 'Selected works should precede the longer research description');
+  if (width > 800) {
+    assert.ok(profile.right <= art.left && profile.bottom > art.top && profile.top < art.bottom, 'Desktop artwork should sit beside the profile');
+  } else {
+    assert.ok(profile.bottom <= art.top, 'Mobile artwork should sit below the profile');
+  }
 }
 
 async function checkResearchProse(page, expected) {
@@ -110,17 +117,25 @@ async function checkTheme(page, preference, resolved) {
   await page.waitForFunction((preference, resolved) =>
     document.documentElement.dataset.themePreference === preference && document.documentElement.dataset.theme === resolved,
   { timeout: 5000 }, preference, resolved);
-  const controls = await page.$$eval('.research-header > .theme-picker [data-theme-choice]', buttons => buttons.map(button => ({
+  const controls = await page.$$eval('.research-header .theme-picker [data-theme-choice]', buttons => buttons.map(button => ({
     choice: button.dataset.themeChoice, pressed: button.getAttribute('aria-pressed'),
-    label: button.getAttribute('aria-label'), visible: button.getBoundingClientRect().width > 0 && !button.closest('[hidden]')
+    label: button.getAttribute('aria-label') || button.textContent.trim()
   })));
   assert.deepEqual(controls.map(control => control.choice).sort(), ['dark', 'light', 'system'], 'Header should expose Light, Dark and System choices');
-  assert.ok(controls.every(control => control.label && control.visible), 'Theme choices must have visible, labeled controls');
+  assert.ok(controls.every(control => control.label), 'Theme choices must have labels');
   assert.deepEqual(controls.filter(control => control.pressed === 'true').map(control => control.choice), [preference], 'The selected theme preference should be announced');
+}
+
+async function chooseTheme(page, choice) {
+  await page.click('.theme-options');
+  await page.click(`[data-theme-choice="${choice}"]`);
+  await page.waitForSelector('.theme-options[aria-expanded="false"]');
 }
 
 async function checkThemeReadability(page, theme, route, width) {
   await page.evaluate(async () => { if (window.MathJax?.startup?.promise) await window.MathJax.startup.promise; });
+  await page.click('.theme-options');
+  await page.waitForSelector('.theme-options[aria-expanded="true"]');
   const colors = await page.evaluate(() => {
     const rgba = value => (value.match(/[\d.]+/g) || []).map(Number);
     const luminance = color => color.slice(0, 3).map(value => {
@@ -143,12 +158,15 @@ async function checkThemeReadability(page, theme, route, width) {
     return { foreground: body.color, background: body.backgroundColor, bodyContrast: contrast(rgba(body.color), background(document.body)), controls };
   });
   assert.ok(colors.bodyContrast >= 4.5, `${theme} body text contrast at ${route}: ${colors.bodyContrast.toFixed(2)}`);
+  assert.ok(colors.controls.every(control => control.right > control.left && control.bottom > control.top), 'Opening the theme menu must reveal all choices');
   assert.ok(colors.controls.every(control => control.contrast >= 4.5), `${theme} theme-control labels need readable contrast at ${width}px: ${JSON.stringify(colors.controls)}`);
   assert.ok(colors.controls.every(control => control.left >= -1 && control.right <= width + 1), `Theme controls should fit the ${width}px header`);
   for (let i = 1; i < colors.controls.length; i++) {
     assert.ok(colors.controls[i - 1].right <= colors.controls[i].left + 1 || colors.controls[i - 1].bottom <= colors.controls[i].top + 1, 'Theme buttons must not overlap');
   }
   await checkNoOverflow(page, width, `${theme} theme on ${route}`);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.theme-options[aria-expanded="false"]');
   report.themes.pages.push({ theme, route, width, ...colors });
 }
 
@@ -167,7 +185,7 @@ async function checkThemeBehavior(browser, origin, researchParagraphs) {
   await checkTheme(themed, 'system', 'dark');
   await setAppearance(themed, 'light');
   await checkTheme(themed, 'system', 'light');
-  await themed.click('[data-theme-choice="dark"]');
+  await themed.click('.theme-toggle');
   await checkTheme(themed, 'dark', 'dark');
   assert.equal(await themed.evaluate(() => localStorage.getItem('kenny-theme')), 'dark', 'Manual theme should be saved');
   assert.ok(await themed.evaluate(() => window.themeChanges > 0), 'Theme changes should notify decorative rendering');
@@ -184,9 +202,9 @@ async function checkThemeBehavior(browser, origin, researchParagraphs) {
   await setAppearance(other, 'light');
   await other.goto(origin, { waitUntil: 'load' });
   await checkTheme(other, 'dark', 'dark');
-  await other.click('[data-theme-choice="light"]');
+  await other.click('.theme-toggle');
   await checkTheme(themed, 'light', 'light');
-  await other.click('[data-theme-choice="system"]');
+  await chooseTheme(other, 'system');
   await checkTheme(themed, 'system', 'light');
   await setAppearance(themed, 'dark');
   // Chrome defers a background tab's media-query events until it is visible.
@@ -208,7 +226,7 @@ async function checkThemeBehavior(browser, origin, researchParagraphs) {
   await setAppearance(denied, 'dark');
   await denied.goto(origin, { waitUntil: 'load' });
   await checkTheme(denied, 'system', 'dark');
-  await denied.click('[data-theme-choice="light"]');
+  await chooseTheme(denied, 'light');
   await checkTheme(denied, 'light', 'light');
   await denied.reload({ waitUntil: 'load' });
   await checkTheme(denied, 'system', 'dark');
@@ -221,7 +239,7 @@ async function checkThemeBehavior(browser, origin, researchParagraphs) {
   for (const width of [1440, 390, 320]) {
     await themed.setViewport({ width, height: width === 1440 ? 1000 : 844, deviceScaleFactor: 1 });
     for (const theme of ['light', 'dark']) {
-      await themed.click(`[data-theme-choice="${theme}"]`);
+      await chooseTheme(themed, theme);
       for (const route of width === 390 ? ['/'] : routes) {
         const response = await themed.goto(origin + route, { waitUntil: 'load' });
         assert.equal(response.status(), 200, `${theme} ${route} must load`);
@@ -232,12 +250,9 @@ async function checkThemeBehavior(browser, origin, researchParagraphs) {
         await checkResearchProse(themed, researchParagraphs);
         await checkBannerGrid(themed, width);
         await themed.$eval('.research-atmosphere', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
-        await themed.waitForSelector('canvas.research-stars[data-ready="true"]');
+        await themed.waitForSelector('.research-figures canvas[data-ready="true"]');
         await themed.waitForFunction(() => document.querySelector('.research-atmosphere').dataset.motion === 'reduced');
-        assert.ok(await themed.$eval('canvas.research-stars', canvas => {
-          const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-          return pixels.some((value, index) => index % 4 === 3 && value > 0);
-        }), `${theme} research canvas should paint its decorative stars and figures`);
+        await checkHeroLayout(themed, width);
         await themed.$('.research-atmosphere').then(area => area.screenshot({ path: path.join(output, `research-area-${width}-${theme}.png`) }));
         await themed.evaluate(() => { document.activeElement?.blur(); window.scrollTo({ top: 0, behavior: 'instant' }); });
         await themed.screenshot({ path: path.join(output, `home-${width}-${theme}-viewport.png`) });
@@ -272,7 +287,6 @@ async function dragScene(page, selector, dx, dy = 0) {
 }
 
 async function touchScene(page, dx, dy, selector = '.research-prose p') {
-  await page.$eval(selector, element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
   const box = await page.$eval(selector, element => {
     const rect = element.getBoundingClientRect();
     return { x: rect.left + 15, y: rect.top + rect.height / 2 };
@@ -304,44 +318,24 @@ async function checkSceneAffordance(page, interactive) {
   }
 }
 
-async function captureStarFrame(page) {
-  return page.$eval('.research-stars', canvas => ({
-    key: [canvas.width, canvas.height, document.documentElement.dataset.theme].join(':'),
-    pixels: canvas.toDataURL()
-  }));
-}
-
-async function checkSameStarPixels(page, actual, expected, reason) {
-  const difference = await page.evaluate(async ({ actual, expected }) => {
-    const decode = async source => {
-      const bitmap = await createImageBitmap(await (await fetch(source)).blob());
-      const canvas = document.createElement('canvas'); canvas.width = bitmap.width; canvas.height = bitmap.height;
-      const context = canvas.getContext('2d'); context.drawImage(bitmap, 0, 0); bitmap.close();
-      return context.getImageData(0, 0, canvas.width, canvas.height).data;
+async function checkHeroArtwork(page, fallback) {
+  const result = await page.$eval('.research-atmosphere', host => {
+    const logo = host.querySelector('.tactile-mark');
+    return {
+      grid: getComputedStyle(host, '::before').backgroundImage,
+      logoVisible: logo.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+      canvases: host.querySelectorAll('canvas').length
     };
-    const [a, b] = await Promise.all([decode(actual), decode(expected)]);
-    let changedPixels = 0, maxDifference = 0;
-    for (let i = 0; i < a.length; i += 4) {
-      let delta = Math.abs(a[i + 3] - b[i + 3]);
-      for (let channel = 0; channel < 3; channel++) delta = Math.max(delta, Math.abs(a[i + channel] * a[i + 3] - b[i + channel] * b[i + 3]) / 255);
-      maxDifference = Math.max(maxDifference, delta);
-      // Bound cross-backend antialiasing noise; legacy silhouettes change thousands of pixels.
-      if (delta > 2) changedPixels++;
-    }
-    return { changedPixels, maxDifference, pixelCount: a.length / 4, expectedPixelCount: b.length / 4 };
-  }, { actual, expected });
-  const allowedPixels = Math.max(8, Math.ceil(difference.pixelCount * .00002));
-  assert.ok(difference.pixelCount === difference.expectedPixelCount && difference.changedPixels <= allowedPixels, `${reason}: ${JSON.stringify({ ...difference, allowedPixels })}`);
+  });
+  assert.match(result.grid, /radial-gradient/, 'The tactile dot grid should be available independently of WebGL');
+  assert.equal(result.logoVisible, fallback, 'The static tactile mark should give way to the point clouds when ready');
+  assert.ok(result.canvases <= 1, 'The decorative grid should not need a second drawing surface');
 }
 
-async function checkSceneFallback(page, expectedParagraphs, reason, healthyStarFrames) {
+async function checkSceneFallback(page, expectedParagraphs, reason) {
   await page.waitForSelector('.research-atmosphere[data-scene="fallback"]', { timeout: 20000 });
   await checkSceneAffordance(page, false);
-  await page.waitForSelector('.research-stars[data-ready="true"]');
-  assert.ok(await page.$eval('.research-stars', canvas => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some((value, index) => index % 4 === 3 && value > 0)), `${reason}: the 2D fallback must still render`);
-  const stars = await captureStarFrame(page);
-  assert.ok(healthyStarFrames.has(stars.key), `${reason}: a healthy stars-only reference must exist at the same size and theme`);
-  await checkSameStarPixels(page, stars.pixels, healthyStarFrames.get(stars.key), `${reason}: errors must retain only the same stars, without substitute figure silhouettes (${stars.key})`);
+  await checkHeroArtwork(page, true);
   await checkResearchProse(page, expectedParagraphs);
   await checkNoOverflow(page, page.viewport().width, reason);
 }
@@ -444,8 +438,7 @@ async function checkWavingScene(browser, origin) {
   page.on('pageerror', error => report.errors.push(error.message));
   await page.setViewport({ width: 1440, height: 1000 });
   await setAppearance(page, 'dark');
-  // Capture actual GPU output, excluding the independent star canvas. Recording
-  // primitive modes also distinguishes visible dots from solid color surfaces.
+  // Capture GPU output and distinguish visible dots from solid color surfaces.
   await installScenePixelProbe(page);
   try {
     await page.goto(origin, { waitUntil: 'load' });
@@ -552,7 +545,7 @@ async function checkWavingScene(browser, origin) {
     assert.ok(rendering.points > 0 && rendering.colorSurfaces === 0, 'Only point primitives may write visible figure colors; depth-only occlusion surfaces are allowed');
     await page.evaluate(() => {
       window.__waveProbe.requested = true;
-      document.querySelector('[data-theme-choice="light"]').click();
+      document.querySelector('.theme-toggle').click();
       return new Promise(resolve => queueMicrotask(resolve));
     });
     const robotColors = await page.evaluate(() => window.__waveProbe.frames.slice(-2).map(frame => {
@@ -564,7 +557,7 @@ async function checkWavingScene(browser, origin) {
       }
       return { pixels, rgb: sum.map(value => value / pixels) };
     }));
-    assert.ok(robotColors.every(color => color.pixels > 0 && color.rgb[2] > color.rgb[0] + 8), 'G1 dots should remain visibly blue in dark and light themes');
+    assert.ok(robotColors.every(color => color.pixels > 0 && Math.min(color.rgb[1], color.rgb[2]) > color.rgb[0] + 8), 'G1 dots should remain visibly teal in dark and light themes');
     report.waving = { assets, camera, sampledSeconds: quarterTicks.at(-1) * clockStep / 1000, ...motion, ...rendering, robotColors };
     // Save the GPU-only frames for visual review of joint movement and dot density.
     const captures = await page.evaluate(indices => indices.map(index => window.__waveProbe.frames[index]).map(frame => {
@@ -578,7 +571,7 @@ async function checkWavingScene(browser, origin) {
       }
       raw.getContext('2d').putImageData(new ImageData(pixels, frame.width, frame.height), 0, 0);
       const composite = document.createElement('canvas'); composite.width = frame.width; composite.height = frame.height;
-      const context = composite.getContext('2d'); context.fillStyle = '#15171b'; context.fillRect(0, 0, frame.width, frame.height); context.drawImage(raw, 0, 0);
+      const context = composite.getContext('2d'); context.fillStyle = '#0d1619'; context.fillRect(0, 0, frame.width, frame.height); context.drawImage(raw, 0, 0);
       return composite.toDataURL('image/png').split(',')[1];
     }), [0, 2, 4, 6].map(index => ticks.indexOf(quarterTicks[index])));
     await Promise.all(captures.map((capture, index) => fs.writeFile(path.join(output, `wave-phase-${index}.png`), Buffer.from(capture, 'base64'))));
@@ -616,13 +609,12 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
     if (isResource(response.url())) responses.push(response.buffer().then(buffer => ({ url: response.url(), bytes: buffer.length, status: response.status() })));
   });
   report.scene = { interactions: [], fallbacks: [] };
-  const healthyStarFrames = new Map();
   await scene.setViewport({ width: 390, height: 180, deviceScaleFactor: 1, hasTouch: true });
   await setAppearance(scene, 'light');
   await scene.goto(origin + '/publications/', { waitUntil: 'load' });
   assert.equal(requests.length, 0, 'Interior pages must not fetch the 3D module or models');
   await scene.goto(origin, { waitUntil: 'load' });
-  await scene.waitForSelector('.research-stars[data-ready="true"]');
+  await checkHeroArtwork(scene, true);
   await settleScene(scene);
   assert.equal(requests.length, 0, 'Distant research artwork should load only near the viewport');
   await scene.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, hasTouch: true });
@@ -634,15 +626,12 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
     resourcesHeld = () => { clearTimeout(timeout); resolve(); };
     if (held.length === 3) resourcesHeld();
   });
-  const positions = () => scene.$$eval('.research-topic > p, .research-contact', elements => elements.map(element => {
+  const positions = () => scene.$$eval('.research-atmosphere, .experiment-banner, #selected-work, .research-topic > p, .research-contact', elements => elements.map(element => {
     const rect = element.getBoundingClientRect();
     return { top: rect.top + scrollY, height: rect.height };
   }));
   const beforeLoading = await positions();
-  // With motion frozen, only the WebGL layer should change when models arrive.
-  // Comparing rendered pixels catches any temporary legacy silhouette without
-  // depending on the number, geometry or implementation of the stars.
-  const loadingStars = await captureStarFrame(scene);
+  await checkHeroArtwork(scene, true);
   await scene.$('.research-atmosphere').then(element => element.screenshot({ path: path.join(output, 'scene-models-loading.png') }));
   releaseScene = true;
   await Promise.all(held.map(request => request.continue()));
@@ -650,12 +639,8 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
   await scene.waitForSelector('.research-figures canvas[data-ready="true"]');
   await settleScene(scene);
   const afterLoading = await positions();
-  const readyStars = await captureStarFrame(scene);
-  assert.equal(readyStars.key, loadingStars.key, 'Loading must preserve the star canvas size and theme');
-  await checkSameStarPixels(scene, readyStars.pixels, loadingStars.pixels, 'The 2D layer must remain stars-only before and after the real 3D models arrive');
-  healthyStarFrames.set(readyStars.key, readyStars.pixels);
-  report.scene.loadingStarsOnly = true;
-  assert.ok(beforeLoading.every((position, index) => Math.abs(position.top - afterLoading[index].top) <= 1 && Math.abs(position.height - afterLoading[index].height) <= 1), 'Loading the 3D models must not move research prose or contacts');
+  await checkHeroArtwork(scene, false);
+  assert.ok(beforeLoading.every((position, index) => Math.abs(position.top - afterLoading[index].top) <= 1 && Math.abs(position.height - afterLoading[index].height) <= 1), 'Loading the 3D models must not move the hero, videos or following sections');
   report.scene.layoutStable = true;
   await checkSceneAffordance(scene, false);
   const initial = await sceneAngles(scene);
@@ -700,7 +685,7 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
     });
     await scene.mouse.move(text.left, text.y); await scene.mouse.down();
     await scene.mouse.move(text.right, text.y, { steps: 8 }); await scene.mouse.up();
-    assert.ok(await scene.evaluate(() => getSelection().toString().length > 3), 'Prose must remain selectable over the 3D background');
+    assert.ok(await scene.evaluate(() => getSelection().toString().length > 3), 'Research prose must remain selectable');
     assert.deepEqual(await sceneAngles(scene), initial, 'Selecting prose must not rotate the artwork');
     await scene.evaluate(() => getSelection().removeAllRanges());
 
@@ -715,7 +700,7 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
       await scene.mouse.move(box.x + 60, box.y, { steps: 4 }); await scene.mouse.up();
       assert.deepEqual(await sceneAngles(scene), cancelled, 'Escape must cancel an active artwork drag');
     } else {
-      assert.equal(await scene.$eval('.research-figures', element => getComputedStyle(element).pointerEvents), 'none', 'Mobile background models must not intercept prose touches');
+      assert.equal(await scene.$eval('.research-figures', element => getComputedStyle(element).pointerEvents), 'none', 'Mobile artwork must not intercept touch scrolling');
       await scene.$eval('.research-prose p', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
       const scrollBefore = await scene.evaluate(() => scrollY);
       await touchScene(scene, 0, -130);
@@ -726,11 +711,10 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
     await checkNoOverflow(scene, width, 'Interactive 3D scene');
     if (width === 1440) { await scene.focus('.research-figures'); await scene.keyboard.press('Home'); }
     for (const theme of ['light', 'dark']) {
-      await scene.click(`[data-theme-choice="${theme}"]`);
+      await chooseTheme(scene, theme);
       await checkTheme(scene, theme, theme);
       await scene.$eval('.research-atmosphere', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
-      const stars = await captureStarFrame(scene);
-      healthyStarFrames.set(stars.key, stars.pixels);
+      await checkHeroArtwork(scene, false);
       await scene.$('.research-atmosphere').then(element => element.screenshot({ path: path.join(output, `scene-${width}-${theme}.png`) }));
     }
     report.scene.interactions.push({ width, drag: width === 1440, keyboard: width === 1440, textSelection: true, touchScroll: width < 1440 });
@@ -759,8 +743,6 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
   await checkSceneAffordance(scene, true);
   await scene.waitForFunction(() => matchMedia('(prefers-reduced-motion: reduce)').matches && document.querySelector('.research-atmosphere').dataset.motion === 'reduced', { polling: 50 });
   await settleScene(scene);
-  const contextLossStars = await captureStarFrame(scene);
-  healthyStarFrames.set(contextLossStars.key, contextLossStars.pixels);
   const canLoseContext = await scene.$eval('.research-figures canvas', canvas => {
     const extension = canvas.getContext('webgl2').getExtension('WEBGL_lose_context');
     if (!extension) return false;
@@ -768,14 +750,14 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
     extension.loseContext(); return true;
   });
   assert.ok(canLoseContext, 'Browser QA needs WebGL context-loss support');
-  await checkSceneFallback(scene, expectedParagraphs, 'WebGL context loss', healthyStarFrames);
+  await checkSceneFallback(scene, expectedParagraphs, 'WebGL context loss');
   report.scene.fallbacks.push('context-loss');
   const lostDraws = await sceneDraws(scene);
   await scene.evaluate(() => window.__restoreSceneContext());
   await scene.waitForSelector('.research-atmosphere[data-scene="ready"]', { timeout: 20000 });
   await scene.waitForFunction(before => window.__sceneDraws > before, { polling: 50 }, lostDraws);
   await checkSceneAffordance(scene, true);
-  await checkSameStarPixels(scene, (await captureStarFrame(scene)).pixels, contextLossStars.pixels, 'Restoring WebGL must leave the stars-only layer unchanged');
+  await checkHeroArtwork(scene, false);
   report.scene.contextRestored = true;
   await context.close();
 
@@ -799,7 +781,7 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
     }
     await fallback.goto(origin, { waitUntil: 'load' });
     await fallback.$eval('.research-atmosphere', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
-    await checkSceneFallback(fallback, expectedParagraphs, failure, healthyStarFrames);
+    await checkSceneFallback(fallback, expectedParagraphs, failure);
     report.scene.fallbacks.push(failure);
     await fallback.close();
   }
@@ -822,11 +804,11 @@ async function checkWebGLResolution(page, state) {
     const rect = canvas.getBoundingClientRect(), gl = canvas.getContext('webgl2');
     return { dpr: devicePixelRatio, cssWidth: rect.width, cssHeight: rect.height, pixelsWidth: gl.drawingBufferWidth, pixelsHeight: gl.drawingBufferHeight };
   });
-  report.sceneView.resolutions.push({ state, ...resolution });
+  (report.canvasResolution ||= []).push({ state, ...resolution });
 }
 
 async function checkSceneDirectInteraction(browser, origin, expectedParagraphs) {
-  report.sceneView = { resolutions: [], repulsion: [] };
+  report.sceneView = { repulsion: [] };
   const context = await browser.createBrowserContext();
   for (const { width, dpr } of [{ width: 1440, dpr: 1 }, { width: 390, dpr: 2.5 }, { width: 320, dpr: 3 }]) {
     const page = await context.newPage();
@@ -835,26 +817,23 @@ async function checkSceneDirectInteraction(browser, origin, expectedParagraphs) 
     await installScenePixelProbe(page);
     await setAppearance(page, width === 390 ? 'light' : 'dark');
     await page.goto(origin, { waitUntil: 'load' });
-    await page.$eval('#research-interests', element => element.scrollIntoView({ block: 'start', behavior: 'instant' }));
     await page.waitForSelector('.research-atmosphere[data-scene="ready"]', { timeout: 30000 });
     await page.waitForSelector('.research-figures canvas[data-ready="true"]');
     await checkWebGLResolution(page, 'inline');
     await checkSceneAffordance(page, width === 1440);
     const progress = () => page.$eval('.research-atmosphere', element => Number(element.dataset.researchProgress));
-    const marker = () => page.$eval('.research-prose', element => parseFloat(getComputedStyle(element, '::after').top));
     const initial = await sceneView(page);
-    assert.equal(await progress(), 0, 'The Research anchor must open on Research Goal');
-    assert.equal(initial.zoom, 1, 'The goal starts with separated figures');
+    assert.equal(await progress(), 0, 'The initial hero must start at zero progress');
+    assert.equal(initial.zoom, 1, 'The hero starts with separated figures');
     assert.deepEqual(await page.$$eval('.research-topic h3', elements => elements.map(el => el.textContent)), ['Research Goal', 'Current Research']);
     if (width === 1440) {
       await page.focus('.research-figures');
       await page.keyboard.press('+');
       assert.ok(await progress() > .1 && await progress() < .4, 'Keyboard + must advance the page through the same transition');
       await page.keyboard.press('ArrowRight'); await page.keyboard.press('Home');
-      assert.equal(await progress(), 0, 'Home must return to Research Goal');
+      assert.equal(await progress(), 0, 'Home must reset scrolling to the top of the hero');
       assert.deepEqual(await sceneView(page), initial, 'Home must reset the view');
       await page.mouse.move(2, 2);
-      const markerStart = await marker();
       const baseline = await captureScenePixels(page, () => page.evaluate(() => window.dispatchEvent(new CustomEvent('themechange'))));
       for (const side of [0, 1]) {
         const point = await page.evaluate(({ baseline, side }) => {
@@ -892,39 +871,36 @@ async function checkSceneDirectInteraction(browser, origin, expectedParagraphs) 
         const value = Number(document.querySelector('.research-atmosphere').dataset.researchProgress);
         return value > .15 && value < .85;
       }, { polling: 50 });
-      const markerMiddle = await marker();
-      assert.ok(markerMiddle > markerStart && await page.evaluate(() => scrollY) > before, 'Wheel over the art must scroll the page and move the marker');
+      assert.ok(await page.evaluate(() => scrollY) > before, 'Wheel over the artwork must scroll the page');
       await page.mouse.wheel({ deltaY: 155 });
       await page.waitForSelector('.research-atmosphere[data-research-progress="1.000"]');
       await page.waitForFunction(() => Number(document.querySelector('.research-figures').dataset.zoom) === 2.8);
-      assert.ok(await marker() > markerMiddle, 'The marker must arrive at Current Research');
       await page.mouse.move(2, 2);
-      // Inspect the real point colors and the thin, fading halo at Current Research.
+      // Inspect the real point colors and the thin, fading halo of the merged globe.
       const globe = await captureScenePixels(page, () => page.evaluate(() => window.dispatchEvent(new CustomEvent('themechange'))));
       const globeStats = await page.evaluate(globe => {
         const { width, height, pixels } = window.__waveProbe.frames[globe];
-        const quadrants = Array.from({ length: 4 }, () => ({ blue: 0, white: 0 }));
+        const quadrants = Array.from({ length: 4 }, () => ({ teal: 0, white: 0 }));
         let coreOpacity = 0, haloOpacity = 0, core = 0, halo = 0;
         for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
           const index = (y * width + x) * 4, alpha = pixels[index + 3];
           if (alpha < 8) continue;
-          const radius = Math.hypot(x + .5 - width / 2, y + .5 - height / 2) / width;
+          const radius = Math.hypot(x + .5 - width / 2, y + .5 - height / 2) / Math.min(width, height);
           if (radius < .35) {
             const sector = quadrants[Number(x >= width / 2) + 2 * Number(y >= height / 2)];
-            if (pixels[index + 2] - pixels[index] > alpha * .18) sector.blue++;
+            if (pixels[index + 2] - pixels[index] > alpha * .18) sector.teal++;
             else sector.white++;
             core++; coreOpacity += alpha;
           } else if (radius > .43) { halo++; haloOpacity += alpha; }
         }
         return { quadrants, core, halo, brighterCore: coreOpacity / core > haloOpacity / halo };
       }, globe);
-      assert.ok(globeStats.quadrants.every(sector => sector.blue > 15 && sector.white > 15), 'The merged sphere must interleave white and blue particles in every quadrant');
+      assert.ok(globeStats.quadrants.every(sector => sector.teal > 15 && sector.white > 15), 'The merged sphere must interleave white and teal particles in every quadrant');
       assert.ok(globeStats.halo > 8 && globeStats.halo < globeStats.core / 4 && globeStats.brighterCore, 'The globe must have a sparse, softer exterior halo');
       await page.$('.research-figures').then(element => element.screenshot({ path: path.join(output, 'scene-globe.png') }));
       await page.mouse.wheel({ deltaY: -230 });
       await page.waitForSelector('.research-atmosphere[data-research-progress="0.000"]');
       await page.waitForFunction(() => Number(document.querySelector('.research-figures').dataset.zoom) === 1);
-      assert.equal(await marker(), markerStart, 'The marker must return to Research Goal on reverse scroll');
       const separated = await captureScenePixels(page, () => page.evaluate(() => window.dispatchEvent(new CustomEvent('themechange'))));
       assert.ok(await page.evaluate(({ baseline, separated }) => {
         const frames = window.__waveProbe.frames;
@@ -935,13 +911,12 @@ async function checkSceneDirectInteraction(browser, origin, expectedParagraphs) 
       report.sceneView.keyboardReset = true;
     } else {
       assert.equal(await page.$eval('.research-figures', element => getComputedStyle(element).pointerEvents), 'none', 'Mobile artwork must not intercept prose gestures');
-      await page.$eval('#current-research', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
       const before = await page.evaluate(() => scrollY);
       const startProgress = await progress();
-      await touchScene(page, 0, -130, '#current-research');
+      await touchScene(page, 0, -130, '.research-figures');
       await page.waitForFunction(before => scrollY > before + 20, { polling: 50 }, before);
       await page.waitForFunction(start => Number(document.querySelector('.research-atmosphere').dataset.researchProgress) > start + .15, { polling: 50 }, startProgress);
-      assert.deepEqual(await sceneAngles(page), { yaw: initial.yaw, pitch: initial.pitch }, 'Native mobile scrolling must advance the story without rotating the artwork');
+      assert.deepEqual(await sceneAngles(page), { yaw: initial.yaw, pitch: initial.pitch }, 'Native mobile scrolling must advance the merge without rotating the artwork');
     }
     await checkResearchProse(page, expectedParagraphs);
     await checkNoOverflow(page, width, 'Direct scene interaction');
@@ -973,7 +948,10 @@ async function main() {
         h1: document.querySelectorAll('h1').length,
         json: [...document.querySelectorAll('script[type="application/ld+json"]')].map(el => JSON.parse(el.textContent)),
         citations: [...document.querySelectorAll('meta[name="citation_author"]')].map(el => el.content),
-        cards: [...document.querySelectorAll('.project-title a')].map(el => ({ text: el.textContent.trim(), href: el.href }))
+        cards: [...document.querySelectorAll('.project-card')].map(card => {
+          const title = card.querySelector('.project-title a');
+          return { text: title.textContent.trim(), href: title.href, target: title.target, thumbnail: card.querySelector('.project-thumb').href };
+        })
       }));
       report.pages.push({ route, ...metadata });
       assert.ok(metadata.title && metadata.description, route + ' needs title and description');
@@ -981,12 +959,18 @@ async function main() {
       assert.equal(metadata.h1, 1, route + ' should have one H1');
       assert.ok(metadata.json.length, route + ' needs structured data');
       if (['/', '/publications/', '/projects/'].includes(route)) {
-        assert.equal(metadata.cards.length, 4, route + ' must include the four public works');
-        assert.ok(metadata.cards.every(card => !card.text.includes('Cooperative Multi-Agent')), 'Unpublished work must stay hidden');
-        assert.ok(metadata.cards.every(card => !card.href.startsWith(origin)), 'Card titles should link directly to research resources');
-        const fyp = metadata.cards.find(card => card.text.includes('Quadruped'));
-        assert.ok(fyp && fyp.href.includes('10.13140/RG.2.2.34375.61601'), 'FYP title should use the correct DOI');
+        const works = ['vista', 'fafm', 'eai-survey', 'fyp-navigator'];
+        const expected = (route === '/' ? works.slice(0, 2) : works).map(slug => origin + '/projects/' + slug);
+        assert.deepEqual(metadata.cards.map(card => card.href).sort(), expected.sort(), route + ' should link to the public project details');
+        assert.ok(metadata.cards.every(card => card.text && !card.text.includes('Cooperative Multi-Agent')), 'Unpublished work must stay hidden');
+        assert.ok(metadata.cards.every(card => card.thumbnail === card.href && !card.target), 'Titles and thumbnails should link to the same local detail page');
+        if (route !== '/') assert.ok(await page.$('.project-links a[href="https://doi.org/10.13140/RG.2.2.34375.61601"]'), 'The FYP resource link should use the correct DOI');
       }
+      if (route === '/publications/') {
+        const years = await page.$$eval('.publication-year > h2', years => years.map(year => year.textContent.trim()));
+        assert.deepEqual(years, ['2026', '2025'], 'The publication index should group entries by year, newest first');
+      }
+      if (route === '/projects/vista') assert.match(await page.$eval('.vista-hero h1', heading => heading.textContent), /VISTA/);
       if (route === '/projects/fafm') assert.equal(metadata.citations.length, 15, 'FAFM citation author list');
     }
 
@@ -1029,15 +1013,15 @@ async function main() {
       await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
       await page.waitForFunction(() => [...document.querySelectorAll('.experiment-banner video')].every(video => video.paused));
 
-      assert.ok(await page.evaluate(() => Boolean(document.querySelector('#research-interests').compareDocumentPosition(document.querySelector('#selected-work')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'Research interests should precede publications');
+      await checkHeroLayout(page, width);
       researchParagraphs = await checkResearchProse(page, researchParagraphs);
       await checkNoOverflow(page, width, 'Visible research prose');
       assert.equal(await page.$('.learning-demo'), null, 'Standalone demonstration should be removed');
       assert.equal(await page.$('.demo-replay'), null, 'Decorative research background should not have Replay controls');
       await page.$eval('.research-atmosphere', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-      await page.waitForSelector('canvas.research-stars[data-ready="true"]');
-      assert.equal(await page.$eval('canvas.research-stars', el => el.getAttribute('aria-hidden')), 'true', 'Research canvas must be decorative');
-      if (width === 1440) await checkCanvasResolution(page);
+      await page.waitForSelector('.research-figures canvas[data-ready="true"]');
+      assert.equal(await page.$eval('.research-figures canvas', el => el.getAttribute('aria-hidden')), 'true', 'Research canvas must be decorative');
+      await checkWebGLResolution(page, 'homepage');
       await page.waitForFunction(() => document.querySelector('.research-atmosphere').dataset.motion === 'reduced');
       const pointer = await page.$eval('.research-atmosphere', el => {
         const rect = el.getBoundingClientRect();
@@ -1084,7 +1068,7 @@ async function main() {
       await page.screenshot({ path: path.join(output, `contact-discord-${width}.png`) });
       await page.keyboard.press('Escape');
       assert.equal(await accounts[1].evaluate(el => el.open), false, 'Escape must close Discord details');
-      assert.equal(await page.$('.research-brand'), null, 'No initials logo');
+      assert.ok(await page.$eval('.site-name .tactile-mark', mark => mark.checkVisibility()), 'The header should display the tactile mark');
       assert.equal(await page.$('#tactile-study'), null, 'Removed standalone interactive sketch');
       await checkResearchProse(page, researchParagraphs);
       report.interactions.push({ width, autoplay: true, offscreenPause: true, reducedMotionPause: true, bannerColumns: panels, taskDurations, researchProseVisible: true, decorativeCanvasReady: true, canvasMotionChecked: width === 390, wechatQR: true, discordUsername: username, copyStatus, escapeClosesContacts: true });
@@ -1098,7 +1082,8 @@ async function main() {
     // Check crisp canvas backing at both standard and high-density desktop DPRs.
     await page.setViewport({ width: 1440, height: 1000, deviceScaleFactor: 2 });
     await page.goto(origin, { waitUntil: 'networkidle0' });
-    await checkCanvasResolution(page);
+    await page.waitForSelector('.research-figures canvas[data-ready="true"]');
+    await checkWebGLResolution(page, 'desktop 2x');
     await checkResearchProse(page, researchParagraphs);
     await page.$eval('.research-atmosphere', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
     await page.$('.research-atmosphere').then(area => area.screenshot({ path: path.join(output, 'research-area-1440-dpr2.png') }));
@@ -1111,7 +1096,7 @@ async function main() {
       await checkBannerGrid(page, width);
       await checkResearchProse(page, researchParagraphs);
       await page.$eval('.research-atmosphere', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-      await page.waitForSelector('canvas.research-stars[data-ready="true"]');
+      await page.waitForSelector('.research-figures canvas[data-ready="true"]');
       await page.$('.research-atmosphere').then(area => area.screenshot({ path: path.join(output, `research-area-${width}.png`) }));
       await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
       await page.screenshot({ path: path.join(output, `home-${width}-viewport.png`) });
@@ -1126,11 +1111,11 @@ async function main() {
     await noScript.setViewport({ width: 390, height: 844 });
     await noScript.goto(origin, { waitUntil: 'networkidle0' });
     await checkResearchProse(noScript, researchParagraphs);
-    assert.equal(await noScript.$eval('canvas.research-stars', el => el.getAttribute('aria-hidden')), 'true', 'Non-JavaScript reading should not depend on decorative canvas content');
+    await checkHeroArtwork(noScript, true);
     assert.equal(await noScript.$eval('.theme-picker', el => getComputedStyle(el).display), 'none', 'JavaScript-disabled reading should not display inactive theme controls');
     await checkSceneAffordance(noScript, false);
     await checkNoOverflow(noScript, 390, 'JavaScript-disabled research content');
-    report.noJavaScript = { researchProseVisible: true, canvasDecorative: true };
+    report.noJavaScript = { researchProseVisible: true, staticArtwork: true };
     await setAppearance(noScript, 'light');
     const lightBackground = await noScript.evaluate(() => getComputedStyle(document.body).backgroundColor);
     await setAppearance(noScript, 'dark');
@@ -1139,7 +1124,7 @@ async function main() {
     await checkResearchProse(noScript, researchParagraphs);
     report.noJavaScript.systemTheme = { lightBackground, darkBackground };
     await noScript.close();
-    for (const resource of ['/files/vista/vista-corl-2026-poster.pdf', '/files/kenny-wong-cv.pdf', ...bannerSources.map(source => new URL(source).pathname), '/robots.txt', '/sitemap.xml']) {
+    for (const resource of ['/images/tactile.svg', '/files/vista/vista-corl-2026-poster.pdf', '/files/kenny-wong-cv.pdf', ...bannerSources.map(source => new URL(source).pathname), '/robots.txt', '/sitemap.xml']) {
       const response = await fetch(origin + resource);
       assert.equal(response.status, 200, resource + ' must be available');
       await response.arrayBuffer();
@@ -1175,7 +1160,8 @@ async function main() {
     }).catch(() => null);
     if (page) report.researchCanvas = await page.evaluate(() => ({
       motion: document.querySelector('.research-atmosphere')?.dataset.motion,
-      ready: document.querySelector('.research-stars')?.dataset.ready,
+      state: document.querySelector('.research-atmosphere')?.dataset.scene,
+      ready: document.querySelector('.research-figures canvas')?.dataset.ready,
       reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
       documentHidden: document.hidden
     })).catch(() => null);

@@ -1,34 +1,48 @@
-{% assign sorted_projects = site.projects | sort: 'highlight_order' | reverse %}
+{% assign sorted_projects = include.projects | default: site.projects | sort: 'highlight_order' | reverse %}
 {% if include.publications_only %}{% assign sorted_projects = sorted_projects | where: 'publication', true %}{% endif %}
+{% assign project_count = include.limit | default: sorted_projects.size %}
+{% if include.gallery %}{% assign heading = 'h2' %}{% else %}{% assign heading = 'h3' %}{% endif %}
 {% assign image_paths = site.static_files | map: 'path' %}
-<div class="project-list">
-  {% for project in sorted_projects %}
-    {% assign project_link = project.project_url | default: project.arxiv_url | default: project.paper_url | default: project.code_url %}
+<div class="project-list{% if include.gallery %} project-gallery{% endif %}">
+  {% for project in sorted_projects limit: project_count %}
     <article class="project-card" id="{{ project.slug | default: project.title | slugify }}">
       {% if project.thumbnail %}
         {% assign small = project.thumbnail | replace: '.webp', '-240.webp' %}
         {% assign large = project.thumbnail | replace: '.webp', '-480.webp' %}
-        <a class="project-thumb" href="{{ project_link }}" target="_blank" rel="noopener">
-          <img src="{{ project.thumbnail | relative_url }}"
-            {% if small != large and image_paths contains small and image_paths contains large %}
-            srcset="{{ small | relative_url }} 240w, {{ large | relative_url }} 480w" sizes="auto, (max-width: 480px) 78px, 156px"
-            {% endif %}
-            alt="{{ project.thumbnail_alt | default: project.title | escape }}" loading="lazy" decoding="async" width="340" height="220">
+        <a class="project-thumb" href="{{ project.url | relative_url }}" tabindex="-1">
+          {% if project.cover and include.show_method != true %}
+            <img class="project-photo" src="{{ project.cover | relative_url }}" alt="{{ project.cover_alt | escape }}" width="1280" height="720" loading="lazy" decoding="async">
+          {% else %}
+            <img src="{{ project.thumbnail | relative_url }}"
+              {% if small != large and image_paths contains small and image_paths contains large %}
+              srcset="{{ small | relative_url }} 240w, {{ large | relative_url }} 480w{% if include.gallery %}, {{ project.thumbnail | relative_url }} 1600w{% endif %}"
+              sizes="(max-width: 800px) 90vw, {% if include.gallery %}560px{% else %}235px{% endif %}"
+              {% endif %}
+              alt="{{ project.thumbnail_alt | default: project.title | escape }}" loading="lazy" decoding="async" width="340" height="220">
+          {% endif %}
         </a>
       {% endif %}
       <div class="project-body">
-        <h3 class="project-title"><a href="{{ project_link }}" target="_blank" rel="noopener">{{ project.title }}</a></h3>
-        {% if project.authors %}<p class="project-authors">{{ project.authors }}</p>{% endif %}
-        <p class="project-venue"><strong>{{ project.venue }}</strong>{% unless project.venue contains '2026' %}{% unless project.venue contains 'review' %} · {{ project.date | date: "%Y" }}{% endunless %}{% endunless %}</p>
-        {% if project.excerpt %}<p class="project-excerpt">{{ project.excerpt }}</p>{% endif %}
-        <p class="project-links">
-          {% if project.project_url %}<a href="{{ project.project_url }}" target="_blank" rel="noopener">Website</a>{% endif %}
+        {% assign project_year = project.date | date: "%Y" %}
+        {% assign venue = project.venue_short | default: project.venue %}
+        <p class="project-venue">
+          <strong title="{{ project.venue | escape }}">{{ venue }}{% unless venue contains project_year %} {{ project_year }}{% endunless %}</strong>
+          {% if project.short_label %}<span>{{ project.short_label }}</span>{% endif %}
+        </p>
+        <{{ heading }} class="project-title"><a href="{{ project.url | relative_url }}">{{ project.title }}</a></{{ heading }}>
+        {% if include.gallery %}
+          <p class="project-excerpt">{{ project.excerpt }}</p>
+        {% elsif project.authors %}
+          <p class="project-authors">{{ project.authors_short | default: project.authors }}</p>
+        {% endif %}
+        <div class="project-links">
           {% if project.paper_url %}<a href="{{ project.paper_url }}" target="_blank" rel="noopener">Paper</a>{% endif %}
+          {% if project.project_url %}<a href="{{ project.project_url }}" target="_blank" rel="noopener">Website</a>{% endif %}
           {% if project.arxiv_url %}<a href="{{ project.arxiv_url }}" target="_blank" rel="noopener">arXiv</a>{% endif %}
           {% if project.code_url %}<a href="{{ project.code_url }}" target="_blank" rel="noopener">Code</a>{% endif %}
-          {% if project.poster_url %}<a href="{{ project.poster_url }}" target="_blank" rel="noopener">Poster</a>{% endif %}
+          {% if project.poster_url %}<a href="{{ project.poster_url | relative_url }}" target="_blank" rel="noopener">Poster</a>{% endif %}
           {% if project.bibtex_url %}<a href="{{ project.bibtex_url | relative_url }}" download>BibTeX</a>{% endif %}
-        </p>
+        </div>
       </div>
     </article>
   {% endfor %}

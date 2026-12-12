@@ -30,7 +30,7 @@ code_url: https://github.com/Kenn3o3/FYP-Navigator
 
 This project draws inspiration from pioneering works in Vision-Language Navigation (VLN), notably the [NaVILA](https://navila-bot.github.io/) and [Recurrent-VLN-BERT](https://github.com/YicongHong/Recurrent-VLN-BERT). These efforts motivated our focus on adapting VLN frameworks for the unique dynamics of quadruped robots. Additionally, ChatGPT was used in polishing this document.
 
-# Embodied AI for Navigation with Quadruped Robots
+## Embodied AI for Navigation with Quadruped Robots
 
 **Author:** Wong Lik Hang Kenny
 

@@ -3,9 +3,10 @@ layout: research
 title: "A Survey of Robotic Navigation and Manipulation with Physics Simulators in the Era of Embodied AI"
 authors: '<strong>Lik Hang Kenny Wong</strong>, Xueyang Kang, Kaixin Bai, Jianwei Zhang'
 venue: ACM Computing Surveys (CSUR)
+venue_short: ACM CSUR
 short_label: Simulator survey
 topics: [Embodied AI, Simulation, Navigation]
-highlight_order: 4
+highlight_order: 3
 featured: true
 publication: true
 first_author: true

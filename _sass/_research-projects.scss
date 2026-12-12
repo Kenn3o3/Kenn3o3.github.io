@@ -1,0 +1,153 @@
+// Shared rows for Selected work and the publication archive.
+.project-card {
+  display: grid;
+  grid-template-columns: minmax(0, 26fr) minmax(0, 74fr);
+  align-items: start;
+  gap: 28px;
+  padding: 29px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.project-thumb {
+  display: block;
+  aspect-ratio: 1.56;
+  background: white;
+  overflow: hidden;
+
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 3%;
+    border: 1px solid var(--line);
+    object-fit: contain;
+  }
+  .project-photo { padding: 0; border: 0; object-fit: cover; }
+}
+.project-venue {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 13px;
+  font: 12px/1.35 var(--mono);
+  color: var(--mid);
+  letter-spacing: .8px;
+  text-transform: uppercase;
+  strong { color: var(--accent); }
+  span { padding-left: 13px; border-left: 1px solid var(--line); }
+}
+.project-title {
+  margin: 10px 0;
+  font: 500 21px/1.26 Arial, Helvetica, sans-serif;
+  letter-spacing: -.54px;
+  text-wrap: balance;
+  a { color: var(--fg); text-decoration: none; }
+}
+.project-authors, .project-excerpt {
+  color: var(--mid);
+  line-height: 1.55;
+  strong { color: var(--fg); }
+}
+.project-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin-top: 15px;
+  a { white-space: nowrap; }
+  a::after { content: " ↗"; }
+  a[download]::after { content: " ↓"; }
+}
+.project-card:focus-within .project-title a { color: var(--accent); }
+@media (hover: hover) {
+  .project-card:hover .project-title a { color: var(--accent); }
+  .project-card:hover .project-thumb { outline: 1px solid var(--accent); }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .project-thumb img { transition: transform .32s ease; }
+  .project-card:hover .project-photo { transform: scale(1.06); }
+  .project-card:hover .project-thumb img:not(.project-photo) { transform: scale(1.04); }
+}
+
+.publications-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  a { font-size: 14px; }
+}
+.publication-year {
+  display: grid;
+  grid-template-columns: 17% minmax(0, 1fr);
+  h2 { margin: 34px 0 0; padding: 0; border: 0; }
+  .project-card {
+    grid-template-columns: minmax(0, 25fr) minmax(0, 75fr);
+    gap: 35px;
+    padding: 35px 0;
+    font-size: 15px;
+  }
+  .project-title { font-size: 25px; letter-spacing: -.6px; }
+}
+
+// Projects emphasize the experiment or method and a short description.
+.project-gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 5%;
+  .project-card { grid-template-columns: 1fr; gap: 24px; font-size: 15px; }
+  .project-thumb { aspect-ratio: 2; }
+  .project-title { font-size: 25px; }
+}
+
+.vista-section {
+  display: grid;
+  grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
+  align-items: center;
+  gap: 6%;
+  border-bottom: 1px solid var(--line);
+  padding: 54px 0;
+  .project-links { margin-top: 26px; font-size: 16px; gap: 8px 26px; }
+  figure { display: block; margin: 0; }
+  img { display: block; width: 100%; height: auto; }
+  figcaption {
+    display: flex;
+    gap: 18px;
+    margin-top: 13px;
+    font: 14px/1.5 Arial, Helvetica, sans-serif;
+    color: var(--mid);
+    span {
+      flex-shrink: 0;
+      color: var(--accent);
+      font: 12px/1.75 var(--mono);
+      text-transform: uppercase;
+      letter-spacing: .8px;
+    }
+  }
+}
+.vista-hero {
+  h1 { margin: 15px 0 18px; font-size: 108px; line-height: .98; }
+  .vista-title { font-size: 26px; letter-spacing: -.65px; margin-bottom: 18px; line-height: 1.27; text-wrap: pretty; }
+  .project-authors { line-height: 1.63; }
+}
+.vista-method {
+  h2 { margin: 0; padding: 0; border: 0; }
+  p { margin-top: 18px; font-size: 17px; line-height: 1.53; letter-spacing: -.2px; text-wrap: pretty; }
+  img { padding: 2%; background: white; border: 1px solid var(--line); }
+}
+
+@media (max-width: 800px) {
+  .publication-year, .project-gallery { display: block; }
+  .project-card, .publication-year .project-card, .project-gallery .project-card {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding: 20px 0;
+    .project-title { font-size: 21px; }
+    .project-thumb { aspect-ratio: 2.45; }
+    .project-photo { object-position: 50% 41%; }
+  }
+  .project-links, .vista-section .project-links { gap: 4px 16px; margin-top: 12px; font-size: 14px; }
+  .project-links a { padding: 5px 0; }
+  .vista-section { grid-template-columns: minmax(0, 1fr); gap: 22px; padding: 30px 0; }
+  .vista-hero h1 { font-size: 74px; }
+  .vista-hero .vista-title { font-size: 22px; }
+}

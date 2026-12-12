@@ -354,8 +354,11 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
         backdrop.value === Number(!interactive.matches) && wrapper.dataset.scene === 'ready') return;
     viewWidth = width; viewHeight = height;
     renderer.setDrawingBufferSize(width, height, ratio);
-    for (const { material } of clouds) material.uniforms.pixelRatio.value = ratio;
-    // A larger, softly dissolved backdrop when the figures sit behind the prose.
+    for (const { material } of clouds) {
+      material.uniforms.pixelRatio.value = ratio;
+      material.uniforms.pointSize.value = interactive.matches ? 1.62 : 1.13;
+    }
+    // Feather the silhouettes at the edges of the compact hero.
     backdrop.value = interactive.matches ? 0 : 1;
     const framing = interactive.matches ? 1.3 : 1.12;
     const halfWidth = Math.max(framing, framing * width / height), halfHeight = halfWidth * height / width;
