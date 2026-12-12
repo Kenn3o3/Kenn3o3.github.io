@@ -65,5 +65,7 @@ offscreen or hidden pages stop rendering. The canvas uses native display density
 up to 4× with crisp one-CSS-pixel dots. Hover displacement operates after skinning
 in view space and relaxes when the cursor leaves; it does not alter the joint clips.
 
-The renderer uses Three.js 0.180.0 under the MIT license, retained at
-`/assets/js/three.LICENSE.txt`.
+The build uses Three.js 0.180.0 under the MIT license, retained at
+`/assets/js/three.LICENSE.txt`. It converts each GLB into a corresponding
+`.points.gz` file with sampled points, depth geometry and joint motion.
+The browser renders these derived files directly with WebGL2.

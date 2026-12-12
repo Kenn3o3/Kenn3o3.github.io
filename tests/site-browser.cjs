@@ -8,7 +8,7 @@ const puppeteer = require('puppeteer');
 const root = path.resolve('_site');
 const output = '/tmp/kenny-site-browser-results';
 const report = { pages: [], layouts: [], interactions: [], errors: [] };
-const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.pdf': 'application/pdf', '.mp4': 'video/mp4', '.glb': 'model/gltf-binary', '.woff2': 'font/woff2' };
+const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.pdf': 'application/pdf', '.mp4': 'video/mp4', '.glb': 'model/gltf-binary', '.gz': 'application/gzip', '.woff2': 'font/woff2' };
 
 const server = http.createServer(async (req, res) => {
   try {
@@ -344,7 +344,7 @@ async function checkSceneFallback(page, expectedParagraphs, reason) {
 
 async function installScenePixelProbe(page) {
   await page.evaluateOnNewDocument(() => {
-    const probe = window.__waveProbe = { frames: [], requested: false, pending: false, points: 0, colorSurfaces: 0, depthSurfaces: 0 };
+    const probe = window.__waveProbe = { frames: [], requested: false, pending: false, points: 0, vertices: 0, colorSurfaces: 0, depthSurfaces: 0 };
     for (const Context of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
       if (!Context) continue;
       for (const method of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
@@ -353,8 +353,10 @@ async function installScenePixelProbe(page) {
         Context.prototype[method] = function (...args) {
           const result = original.apply(this, args);
           if (!this.canvas.closest?.('.research-figures')) return result;
-          if (args[0] === this.POINTS) probe.points++;
-          else if (this.getParameter(this.COLOR_WRITEMASK).some(Boolean)) probe.colorSurfaces++;
+          if (args[0] === this.POINTS) {
+            probe.points++;
+            probe.vertices += method.startsWith('drawArrays') ? args[2] : args[1];
+          } else if (this.getParameter(this.COLOR_WRITEMASK).some(Boolean)) probe.colorSurfaces++;
           else probe.depthSurfaces++;
           if (probe.requested && !probe.pending) {
             probe.pending = true;
@@ -362,7 +364,8 @@ async function installScenePixelProbe(page) {
               const width = this.drawingBufferWidth, height = this.drawingBufferHeight;
               const pixels = new Uint8Array(width * height * 4);
               this.readPixels(0, 0, width, height, this.RGBA, this.UNSIGNED_BYTE, pixels);
-              probe.frames.push({ width, height, pixels, premultiplied: this.getContextAttributes().premultipliedAlpha });
+              probe.frames.push({ width, height, pixels, premultiplied: this.getContextAttributes().premultipliedAlpha,
+                points: probe.points, vertices: probe.vertices, depthSurfaces: probe.depthSurfaces });
               probe.requested = probe.pending = false;
             });
           }
@@ -562,10 +565,13 @@ async function checkWavingScene(browser, origin) {
     }, frames);
     const rendering = await page.evaluate(() => {
       const probe = window.__waveProbe, [a, b] = probe.frames.slice(-2);
-      return { frozen: a.pixels.every((value, index) => value === b.pixels[index]), points: probe.points, colorSurfaces: probe.colorSurfaces, depthSurfaces: probe.depthSurfaces };
+      return { frozen: a.pixels.every((value, index) => value === b.pixels[index]), points: probe.points, colorSurfaces: probe.colorSurfaces, depthSurfaces: probe.depthSurfaces,
+        greetingVertices: b.vertices - a.vertices, greetingDraws: { points: b.points - a.points, depth: b.depthSurfaces - a.depthSurfaces } };
     });
     assert.ok(rendering.frozen, 'Reduced motion must freeze the articulated pose, including explicit redraws');
     assert.ok(rendering.points > 0 && rendering.colorSurfaces === 0, 'Only point primitives may write visible figure colors; depth-only occlusion surfaces are allowed');
+    assert.equal(rendering.greetingVertices, 17730, 'Batching must preserve the full sampled greeting');
+    assert.deepEqual(rendering.greetingDraws, { points: 2, depth: 2 }, 'Each greeting redraw needs one point batch and one depth pass per figure');
     await page.evaluate(() => {
       window.__waveProbe.requested = true;
       document.querySelector('.theme-toggle').click();
@@ -604,14 +610,21 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
       }
     }
   });
-  const isResource = url => /\/research-3d\.min\.js$|\.glb$/.test(new URL(url).pathname);
-  const requests = [], responses = [], held = [];
+  const isResource = url => /(?:\/research-3d\.min\.js|\.points\.gz|\.glb)$/.test(new URL(url).pathname);
+  const requests = [], responses = [], held = [], videos = [];
   let releaseScene = false, resourcesHeld = () => {};
   await scene.setRequestInterception(true);
   scene.on('request', request => {
-    if (isResource(request.url())) requests.push(request.url());
-    if (!releaseScene && isResource(request.url())) { held.push(request); if (held.length === 3) resourcesHeld(); }
-    else request.continue();
+    if (new URL(request.url()).pathname.endsWith('.mp4')) videos.push(request.url());
+    if (isResource(request.url())) {
+      requests.push(request.url());
+      if (!releaseScene) {
+        held.push(request);
+        if (held.length === 3) resourcesHeld();
+        return;
+      }
+    }
+    request.continue();
   });
   scene.on('response', response => {
     if (isResource(response.url())) responses.push(response.buffer().then(buffer => ({ url: response.url(), bytes: buffer.length, status: response.status() })));
@@ -622,6 +635,9 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
   await scene.goto(origin + '/publications/', { waitUntil: 'load' });
   assert.equal(requests.length, 0, 'Interior pages must not fetch the 3D module or models');
   await scene.goto(origin, { waitUntil: 'load' });
+  const models = await scene.$eval('.research-atmosphere', ({ dataset }) =>
+    [dataset.humanModel, dataset.robotModel].map(url => new URL(url, document.baseURI).href));
+  assert.deepEqual(models.map(url => new URL(url).pathname), ['/files/research/human.points.gz', '/files/research/unitree-g1.points.gz']);
   await checkHeroArtwork(scene, true);
   await settleScene(scene);
   assert.equal(requests.length, 0, 'Distant research artwork should load only near the viewport');
@@ -630,7 +646,7 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
   await scene.$eval('.research-atmosphere', element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
   await scene.waitForSelector('.research-atmosphere[data-scene="loading"]');
   await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('The 3D module and both GLBs should load concurrently')), 20000);
+    const timeout = setTimeout(() => reject(new Error('The 3D module and both point buffers should load concurrently')), 20000);
     resourcesHeld = () => { clearTimeout(timeout); resolve(); };
     if (held.length === 3) resourcesHeld();
   });
@@ -730,6 +746,7 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
   await settleScene(scene);
   const still = await sceneDraws(scene); await settleScene(scene);
   assert.equal(await sceneDraws(scene), still, 'Reduced motion must not run an idle WebGL render loop');
+  assert.deepEqual(videos, [], 'Reduced motion should show posters without downloading any video');
   await scene.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
   await scene.waitForFunction(before => window.__sceneDraws > before, { polling: 50 }, still);
   await scene.evaluate(() => scrollTo({ top: 880, behavior: 'instant' }));
@@ -746,9 +763,12 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
   await setAppearance(scene, 'light');
   report.scene.motion = { reducedIdlePaused: true, directInteractionRenders: true, backgroundRotates: true, returnResumes: true, hiddenPaused: true };
   report.scene.resources = await Promise.all(responses);
-  assert.equal(report.scene.resources.filter(resource => new URL(resource.url).pathname.endsWith('.glb')).length, 2, 'The scene should load exactly two model files');
+  assert.deepEqual(requests.filter(url => !new URL(url).pathname.endsWith('.js')).sort(), models.sort(), 'Only the two declared point buffers may load, never the source GLBs');
+  assert.equal(report.scene.resources.length, 3, 'Only the 3D module and two point buffers should load');
   assert.equal(new Set(requests).size, requests.length, 'Scrolling and resizing must not download scene resources again');
   assert.ok(report.scene.resources.every(resource => resource.url.startsWith(origin + '/') && resource.status === 200 && resource.bytes > 0), 'The module and models must be self-hosted, successful resources');
+  report.scene.bytes = report.scene.resources.reduce((sum, resource) => sum + resource.bytes, 0);
+  assert.ok(report.scene.bytes <= 550000, `The 3D module and point buffers must fit in 550 kB (got ${report.scene.bytes} bytes)`);
   await scene.setViewport({ width: 1440, height: 1000 });
   await checkSceneAffordance(scene, true);
   await scene.waitForFunction(() => matchMedia('(prefers-reduced-motion: reduce)').matches && document.querySelector('.research-atmosphere').dataset.motion === 'reduced', { polling: 50 });
@@ -784,7 +804,7 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
       await fallback.setRequestInterception(true);
       fallback.on('request', request => {
         const pathname = new URL(request.url()).pathname;
-        const blocked = failure === 'model-error' ? pathname.endsWith('.glb') : pathname.endsWith('/research-3d.min.js');
+        const blocked = failure === 'model-error' ? pathname.endsWith('.points.gz') : pathname.endsWith('/research-3d.min.js');
         if (blocked) request.respond({ status: 503, contentType: 'text/plain', body: 'Unavailable for fallback test' });
         else request.continue();
       });
@@ -885,7 +905,7 @@ async function checkScrollArtwork(page, width) {
   const first = await captureScenePixels(page);
   const cadence = await page.evaluate(async () => {
     const probe = window.__waveProbe;
-    const { colorSurfaces, depthSurfaces } = probe;
+    const { colorSurfaces, depthSurfaces, vertices } = probe;
     const start = performance.now(), calls = [];
     let last = probe.points;
     do {
@@ -893,10 +913,11 @@ async function checkScrollArtwork(page, width) {
       if (probe.points !== last) calls.push(probe.points - last);
       last = probe.points;
     } while (performance.now() - start < 600);
-    return { calls, ms: performance.now() - start, surfaces: probe.colorSurfaces + probe.depthSurfaces - colorSurfaces - depthSurfaces };
+    return { calls, vertices: probe.vertices - vertices, ms: performance.now() - start, surfaces: probe.colorSurfaces + probe.depthSurfaces - colorSurfaces - depthSurfaces };
   });
   assert.ok(cadence.calls.length >= 2 && cadence.calls.length <= 1 + Math.ceil(cadence.ms * .030), `Idle rotation should render at most 30 times per second: ${JSON.stringify(cadence)}`);
   assert.ok(!cadence.surfaces && cadence.calls.every(calls => calls === 2), 'Each rotation frame should consist of two point batches');
+  assert.equal(cadence.vertices, cadence.calls.length * (width >= 1101 ? 73 : 45) ** 2, 'Only draw points visible on the rotating grid');
   const idle = await captureScenePixels(page);
   // Hold the angle fixed for a scroll round trip. This separates the effect
   // of the pressure deformation from the continuous rotation measured above.

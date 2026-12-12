@@ -5,19 +5,24 @@
   {% for project in sorted_projects %}
     <article class="project-card" id="{{ project.slug | default: project.title | slugify }}">
       {% if project.thumbnail %}
-        {% assign small = project.thumbnail | replace: '.webp', '-240.webp' %}
-        {% assign large = project.thumbnail | replace: '.webp', '-480.webp' %}
+        {% assign image = project.thumbnail %}
+        {% if project.cover and include.show_method != true %}{% assign image = project.cover %}{% endif %}
+        {% assign stem = image | remove: '.webp' | remove: '.jpg' %}
+        {% assign small = stem | append: '-240.webp' %}
+        {% assign medium = stem | append: '-480.webp' %}
+        {% assign large = stem | append: '-960.webp' %}
         <div class="project-thumb">
-          {% if project.cover and include.show_method != true %}
-            <img class="project-photo" src="{{ project.cover | relative_url }}" alt="{{ project.cover_alt | escape }}" width="1280" height="720" loading="lazy" decoding="async">
-          {% else %}
-            <img src="{{ project.thumbnail | relative_url }}"
-              {% if small != large and image_paths contains small and image_paths contains large %}
-              srcset="{{ small | relative_url }} 240w, {{ large | relative_url }} 480w{% if include.gallery %}, {{ project.thumbnail | relative_url }} 1600w{% endif %}"
-              sizes="(max-width: 800px) 90vw, {% if include.gallery %}560px{% else %}235px{% endif %}"
-              {% endif %}
-              alt="{{ project.thumbnail_alt | default: project.title | escape }}" loading="lazy" decoding="async" width="340" height="220">
-          {% endif %}
+          <img src="{{ image | relative_url }}" loading="lazy" decoding="async"
+            {% if image_paths contains small and image_paths contains medium %}
+            srcset="{{ small | relative_url }} 240w, {{ medium | relative_url }} 480w
+              {% if include.gallery or image == project.cover %}
+                {% if image_paths contains large %}, {{ large | relative_url }} 960w{% endif %}
+                , {{ image | relative_url }} {% if image == project.cover %}1280{% else %}1600{% endif %}w
+              {% endif %}"
+            sizes="auto, (max-width: 800px) min(100vw - 40px, 600px), {% if include.gallery %}min(36vw, 467px){% else %}235px{% endif %}"
+            {% endif %}
+            {% if image == project.cover %}class="project-photo" alt="{{ project.cover_alt | escape }}" width="1280" height="720"
+            {% else %}alt="{{ project.thumbnail_alt | default: project.title | escape }}" width="340" height="220"{% endif %}>
         </div>
       {% endif %}
       <div class="project-body">

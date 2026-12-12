@@ -1,14 +1,107 @@
 /* Animated surface points. The parent owns visibility and the single animation clock. */
-import {
-  WebGLRenderer, Scene, Group, OrthographicCamera, Vector2, Vector3,
-  MeshBasicMaterial, ShaderMaterial, Points, BufferGeometry, Color, AnimationMixer,
-  Float32BufferAttribute, SRGBColorSpace
-} from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { sequence, vertexIds, barycentric } from './_surface.mjs';
+import { sequence, restore, magic, maxJoints, fps } from './_surface.mjs';
 
 const surfaces = __SURFACES__;
-const yieldToBrowser = () => globalThis.scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve, 0));
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+function readActor(bytes, kind, ink, random) {
+  const [version, count, vertices, indices, joints, frames] = new Uint32Array(bytes, 0, 6);
+  const stride = joints * 12;
+  const offset = 24 + frames * stride * 2;
+  if (version !== magic || !count || count > vertices || !frames || !joints || joints > maxJoints ||
+      offset + vertices * 14 + count * 5 + indices * 2 !== bytes.byteLength) throw new Error('Invalid point buffer');
+
+  const transforms = new Float32Array(restore(new Int16Array(bytes, 24, frames * stride), stride));
+  for (let i = 0; i < transforms.length; i++) transforms[i] /= 8192;
+  const ids = restore(new Uint16Array(bytes, offset + vertices * 14, count));
+  const triangles = restore(new Uint16Array(bytes, ids.byteOffset + ids.byteLength, indices));
+  const letters = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const pixel = ink[Math.floor(random() * ink.length)];
+    letters[i * 3] = (pixel % 256 - 128 + random()) / 290;
+    letters[i * 3 + 1] = (128 - Math.floor(pixel / 256) - random()) / 290;
+    letters[i * 3 + 2] = random();
+  }
+  const prefix = side => ids.findIndex(id => id >= side * side);
+  return {
+    kind, count, vertices, triangles, letters, data: new Uint8Array(bytes, offset),
+    desktop: prefix(73), compact: prefix(45),
+    frames, transforms, pose: new Float32Array(stride)
+  };
+}
+
+// Blend adjacent poses at display time, including the loop boundary.
+function poseAt({ transforms, frames, pose }, time) {
+  const frame = time * fps / 1000 % frames;
+  const first = Math.floor(frame), fraction = frame - first;
+  const a = first * pose.length, b = (first + 1) % frames * pose.length;
+  for (let i = 0; i < pose.length; i++) {
+    pose[i] = transforms[a + i] + (transforms[b + i] - transforms[a + i]) * fraction;
+  }
+  return pose;
+}
+
+function upload(gl, actor) {
+  function buffer(target, data) {
+    const handle = gl.createBuffer();
+    gl.bindBuffer(target, handle);
+    gl.bufferData(target, data, gl.STATIC_DRAW);
+    return handle;
+  }
+  function attribute(location, size, type, offset, normalized = false) {
+    gl.enableVertexAttribArray(location);
+    gl.vertexAttribPointer(location, size, type, normalized, 0, offset);
+  }
+  const { data, vertices, triangles, letters } = actor;
+  const shared = buffer(gl.ARRAY_BUFFER, data);
+  // Depth and points share positions, joint indices and weights.
+  function geometry() {
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, shared);
+    attribute(0, 3, gl.SHORT, 0);
+    attribute(1, 4, gl.UNSIGNED_BYTE, vertices * 6);
+    attribute(2, 4, gl.UNSIGNED_BYTE, vertices * 10, true);
+    return vao;
+  }
+  actor.depth = geometry();
+  buffer(gl.ELEMENT_ARRAY_BUFFER, triangles);
+  actor.points = geometry();
+  attribute(3, 1, gl.UNSIGNED_SHORT, vertices * 14);
+  attribute(4, 3, gl.BYTE, triangles.byteOffset + triangles.byteLength - data.byteOffset, true);
+  buffer(gl.ARRAY_BUFFER, letters);
+  attribute(5, 3, gl.FLOAT, 0);
+  gl.bindVertexArray(null);
+}
+
+async function createProgram(gl) {
+  const parallel = gl.getExtension('KHR_parallel_shader_compile');
+  const program = gl.createProgram();
+  for (const [type, source] of [[gl.VERTEX_SHADER, vertexShader], [gl.FRAGMENT_SHADER, fragmentShader]]) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    gl.attachShader(program, shader);
+    gl.deleteShader(shader);
+  }
+  gl.linkProgram(program);
+  while (parallel && !gl.isContextLost() && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) {
+    await new Promise(resolve => setTimeout(resolve, 8));
+  }
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    const errors = gl.getAttachedShaders(program).map(shader => gl.getShaderInfoLog(shader));
+    gl.deleteProgram(program);
+    throw new Error(errors.join('\n'));
+  }
+  gl.useProgram(program);
+  const uniforms = {};
+  const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < count; i++) {
+    const { name } = gl.getActiveUniform(program, i);
+    uniforms[name.split('[')[0]] = gl.getUniformLocation(program, name);
+  }
+  return uniforms;
+}
 
 // Rasterize just the letter path from the site's 64-unit KW icon once, offscreen.
 function sampleInitials() {
@@ -23,352 +116,199 @@ function sampleInitials() {
   return inside;
 }
 
-export async function mountResearchScene(wrapper, { context, models, requestRender, isReduced, seekProgress }) {
+const vertexShader = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 position;
+layout(location=1) in vec4 skinIndex;
+layout(location=2) in vec4 skinWeight;
+layout(location=3) in float sampleId;
+layout(location=4) in vec3 normal;
+layout(location=5) in vec3 letter;
+uniform mat4x3 joints[${maxJoints}];
+uniform vec2 projection;
+uniform vec2 rotation;
+uniform float actorX;
+uniform bool depthPass;
+uniform float pointSize;
+uniform float pixelRatio;
+uniform vec2 mousePosition;
+uniform float mouseRadius;
+uniform float pointPush;
+uniform float backdrop;
+uniform float fusion;
+uniform float globeAngle;
+uniform float initials;
+uniform float unfold;
+uniform float fold;
+uniform float viewTilt;
+uniform vec3 scales;
+uniform vec2 viewportRatio;
+uniform float travel;
+uniform float flowDirection;
+out float facing;
+out float edgeFade;
+out float merge;
+out float globeLight;
+vec2 turn(vec2 p, float a) {
+  float c = cos(a), s = sin(a);
+  return vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+}
+// One sample keeps its grid coordinates from the sphere through the
+// contact surface. Project the square onto a disk, then onto the sphere.
+vec3 contactSurface(float side, out float light, out float pressure) {
+  float id = mod(sampleId, side * side);
+  vec2 cell = vec2(mod(id, side), floor(id / side));
+  vec2 uv = (cell + .5) * (2.0 / side) - 1.0;
+  vec2 disk = uv * sqrt(1.0 - .5 * uv.yx * uv.yx);
+  float r2 = dot(disk, disk);
+  vec2 radial = 2.0 * disk * sqrt(max(0.0, 1.0 - r2));
+  vec3 ball = vec3(radial.x, 1.0 - 2.0 * r2, radial.y);
+
+  // A moving indentation with a raised rim suggests a tactile pad.
+  float flatten = smoothstep(0.0, .86, unfold);
+  float path = travel * 3.14159265;
+  vec2 contact = vec2(-.31 * cos(path), .22 * sin(2.0 * path + .52));
+  float d = length(uv - contact);
+  float indentation = exp(-6.8 * d * d);
+  float ridge = exp(-24.0 * (d - .58) * (d - .58));
+  pressure = flatten * (.86 * indentation + .53 * ridge);
+  float force = .30 + .23 * fold + .16 * sin(path);
+  float height = force * (.30 * ridge - indentation + .22);
+  height += .07 * fold * sin(path * 2.0 + uv.y * 2.1) * cos(uv.x * 2.2);
+  vec2 sheet = mix(disk, uv, .86);
+  vec3 q = mix(ball, vec3(sheet.x, height, sheet.y) * .84, flatten);
+  float tilt = viewTilt + mix(.05, mix(.24, .69 + .15 * sin(2.0 * path), fold), flatten);
+  q.xz = turn(q.xz, globeAngle);
+  q.yz = turn(q.yz, tilt);
+
+  float shade = .08 + .92 * smoothstep(-.1, .52, q.z);
+  float rim = smoothstep(.95, 1.0, max(abs(uv.x), abs(uv.y)));
+  float major = 1.0 - step(1.0, mod(cell.y, 4.0));
+  light = mix(shade, .36 + .10 * q.z + .67 * pressure + .25 * rim + .38 * major, flatten);
+  float stretch = mix(1.0, .95 * scales.x, smoothstep(.35, 1.0, unfold));
+  q.x *= mix(stretch, scales.y, fold);
+  q.yz *= mix(1.0, scales.y, fold);
+  return q * .373;
+}
+
+vec3 rotateView(vec3 p) {
+  p.xz = turn(p.xz, -rotation.x);
+  p.yz = turn(p.yz, rotation.y);
+  return p;
+}
+vec4 project(vec3 p) {
+  return vec4(p.xy * projection, -.1 * p.z, 1.0);
+}
+void main() {
+  float side = backdrop > .5 ? 45.0 : 73.0;
+  vec3 viewPosition = vec3(0.0);
+  vec3 rest = position / 16384.0;
+  facing = 1.0;
+  if (fusion < 1.0) {
+    mat4x3 skin = joints[int(skinIndex.x)] * skinWeight.x;
+    if (skinWeight.y > 0.0) skin += joints[int(skinIndex.y)] * skinWeight.y;
+    if (skinWeight.z > 0.0) skin += joints[int(skinIndex.z)] * skinWeight.z;
+    if (skinWeight.w > 0.0) skin += joints[int(skinIndex.w)] * skinWeight.w;
+    vec3 p = skin * vec4(rest, 1.0);
+    p.x += actorX;
+    viewPosition = rotateView(p);
+    viewPosition.y -= .05;
+    if (depthPass) {
+      gl_Position = project(viewPosition);
+      return;
+    }
+    vec3 n = rotateView(normalize(mat3(skin) * normal));
+    facing = n.z;
+    viewPosition += n * .0015;
+  }
+  merge = 0.0;
+  float pressure = 0.0;
+  float grid = 0.0;
+  globeLight = 1.0;
+  if (fusion > 0.0) {
+    float delay = .22 * fract(sampleId * .618034);
+    merge = smoothstep(delay, .85 + delay * .65, fusion);
+    vec3 target = contactSurface(side, globeLight, pressure);
+    if (sampleId >= side * side) globeLight = 0.0;
+    grid = smoothstep(0.0, .95, unfold);
+    float arc = sin(3.14159265 * merge);
+    vec3 offset = mix(viewPosition, target, merge);
+    offset.xy = turn(offset.xy, flowDirection * arc * (1.12 + delay));
+    offset.xy *= 1.0 + .17 * arc;
+    offset.z += flowDirection * .24 * arc;
+    if (initials > 0.0) {
+      float t = smoothstep(2.5 * delay, .45 + 2.5 * delay, initials);
+      grid *= 1.0 - t;
+      float sweep = sin(3.14159265 * t);
+      offset.xy = turn(offset.xy, flowDirection * sweep * .85);
+      offset.xy = mix(offset.xy, letter.xy * scales.z, t);
+      globeLight = mix(globeLight, .36 + .62 * letter.z, smoothstep(.9, 1.0, t));
+    }
+    viewPosition = offset;
+  }
+  vec2 away = viewPosition.xy - mousePosition;
+  float distance = length(away);
+  float influence = pow(1.0 - smoothstep(0.0, mouseRadius, distance), 2.0) * pointPush;
+  viewPosition.xy += away * influence * 1.35;
+  viewPosition.z += influence * mouseRadius * .25;
+  if (fusion < 1.0) {
+    vec2 screen = viewPosition.xy * projection;
+    float extent = mix(max(abs(screen.x), abs(screen.y)), length(screen * vec2(1.0, .88)), backdrop);
+    float spread = smoothstep(mix(.65, .62, backdrop), 1.0, extent) * mix(1.0, .8, backdrop) * (1.0 - merge);
+    vec2 grain = fract(sin(vec2(dot(rest, vec3(12.9898, 78.233, 37.719)),
+                                dot(rest, vec3(39.3468, 11.135, 83.155)))) * 43758.5453) * 2.0 - 1.0;
+    viewPosition.xy += (normalize(screen + vec2(.0001)) * .035 + grain * .09) * spread;
+    viewPosition.z += spread * .08;
+  }
+  gl_Position = project(viewPosition);
+  gl_Position.xy *= viewportRatio;
+  vec2 edge = abs(gl_Position.xy);
+  float fadeExtent = mix(max(edge.x, edge.y), length(edge * vec2(1.0, .88)), backdrop);
+  edgeFade = 1.0 - smoothstep(mix(mix(.72, .45, backdrop), .92, merge), .99, fadeExtent);
+  float size = pointSize * mix(1.14, 1.43, merge);
+  float sensorSize = mix(1.92, 1.8, backdrop) + .97 * pressure;
+  gl_PointSize = pixelRatio * mix(size, sensorSize, grid);
+}`;
+
+const fragmentShader = `#version 300 es
+precision highp float;
+uniform vec3 pointColor;
+uniform float opacity;
+in float facing;
+in float edgeFade;
+in float merge;
+in float globeLight;
+uniform bool depthPass;
+out vec4 color;
+void main() {
+  if (depthPass) { color = vec4(0.0); return; }
+  float surface = facing < -.08 ? 0.0 : .68 + .32 * sqrt(max(facing, 0.0));
+  float shade = mix(surface, globeLight, merge);
+  if (shade < .01 || edgeFade < .01) discard;
+  float radius = length(2.0 * gl_PointCoord - 1.0);
+  float coverage = 1.0 - smoothstep(.74, 1.0, radius);
+  float alpha = opacity * coverage * shade * edgeFade;
+  color = vec4(pointColor * alpha, alpha);
+}`;
+
+// Compile shaders while the point buffers are still in flight.
+export async function prepareScene(gl) {
+  const uniforms = await createProgram(gl);
+  const ink = sampleInitials();
+  return (wrapper, options) => mount(wrapper, gl, uniforms, ink, options);
+}
+
+async function mount(wrapper, gl, u, ink, { models, requestRender, isReduced, seekProgress }) {
   const host = wrapper.querySelector('.research-figures');
   const interactive = matchMedia('(min-width: 1101px)');
-  const { canvas } = context;
-  const renderer = new WebGLRenderer({ canvas, context, alpha: true, antialias: true });
-  renderer.setClearColor(0x000000, 0);
-  renderer.outputColorSpace = SRGBColorSpace;
-  canvas.setAttribute('aria-hidden', 'true');
-  host.append(canvas);
-
-  const scene = new Scene(), figures = new Group(), sphere = new Group();
-  scene.add(figures, sphere);
-  const camera = new OrthographicCamera(-1.1, 1.1, 1.4, -1.4, .1, 20);
-  camera.position.set(0, .05, 5);
-  camera.lookAt(0, .05, 0);
-  const clouds = [], mixers = [], skeletons = new Set();
-  const actors = [], depthPasses = [];
-  const pointer = { active: false, strength: 0 };
-  const hoverUniforms = { mousePosition: { value: new Vector2() }, mouseRadius: { value: .3 }, pointPush: { value: 0 } };
-  const backdrop = { value: 0 };
-  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
-  const fusionUniforms = {
-    fusion: { value: 0 }, globeAngle: { value: 0 }, viewTilt: { value: 0 },
-    initials: { value: 0 }, unfold: { value: 0 }, fold: { value: 0 }, travel: { value: 0 },
-    scales: { value: new Vector3(1, 1, 1) }, viewportRatio: { value: new Vector2(1, 1) }
-  };
-  const random = sequence(surfaces.globeSeed);
-
-  async function surfacePoints(mesh, samples) {
-    const bytes = Uint8Array.from(atob(samples), char => char.charCodeAt(0));
-    const data = new DataView(bytes.buffer);
-    const { attributes } = mesh.geometry;
-    const count = data.byteLength / 6;
-    const geometry = new BufferGeometry();
-    function allocate(name, size) {
-      const attribute = new Float32BufferAttribute(count * size, size);
-      geometry.setAttribute(name, attribute);
-      return attribute;
-    }
-    const positions = allocate('position', 3), normals = allocate('normal', 3);
-    const indices = mesh.isSkinnedMesh && allocate('skinIndex', 4);
-    const weights = mesh.isSkinnedMesh && allocate('skinWeight', 4);
-    const point = new Vector3(), normal = new Vector3(), a = new Vector3();
-    let start = performance.now();
-    for (let i = 0; i < count; i++) {
-      // Yield on slower devices so scrolling and video playback can continue.
-      if (i % 256 === 0 && performance.now() - start > 8) {
-        await yieldToBrowser();
-        start = performance.now();
-      }
-      const ids = vertexIds(mesh.geometry, data.getUint16(i * 6, true));
-      const bary = barycentric(sequence(data.getInt32(i * 6 + 2, true)));
-      point.set(0, 0, 0); normal.set(0, 0, 0);
-      for (let j = 0; j < 3; j++) {
-        point.addScaledVector(a.fromBufferAttribute(attributes.position, ids[j]), bary[j]);
-        normal.addScaledVector(a.fromBufferAttribute(attributes.normal, ids[j]), bary[j]);
-      }
-      normal.normalize();
-      positions.setXYZ(i, point.x, point.y, point.z);
-      normals.setXYZ(i, normal.x, normal.y, normal.z);
-      if (mesh.isSkinnedMesh) {
-        const influences = new Map();
-        for (let j = 0; j < 3; j++) for (let k = 0; k < 4; k++) {
-          const bone = attributes.skinIndex.getComponent(ids[j], k);
-          const weight = attributes.skinWeight.getComponent(ids[j], k) * bary[j];
-          influences.set(bone, (influences.get(bone) || 0) + weight);
-        }
-        const strongest = [...influences].sort((a, b) => b[1] - a[1]).slice(0, 4);
-        const total = strongest.reduce((sum, [, weight]) => sum + weight, 0);
-        for (let k = 0; k < 4; k++) {
-          if (!strongest[k]) break;
-          indices.setComponent(i, k, strongest[k][0]);
-          weights.setComponent(i, k, strongest[k][1] / total);
-        }
-      }
-    }
-    return geometry;
-  }
-
-  function pointMaterial(mesh, kind) {
-    const uniforms = {
-      ...hoverUniforms, ...fusionUniforms, backdrop,
-      flowDirection: { value: kind === 'human' ? -1 : 1 }, pointColor: { value: new Color() },
-      opacity: { value: 1 }, pointSize: { value: 1 }, pixelRatio: { value: renderer.getPixelRatio() }
-    };
-    if (mesh.isSkinnedMesh) {
-      const skeleton = mesh.skeleton;
-      if (!skeleton.boneTexture) skeleton.computeBoneTexture();
-      skeletons.add(skeleton);
-      Object.assign(uniforms, { jointTexture: { value: skeleton.boneTexture }, jointBind: { value: mesh.bindMatrix }, jointInverse: { value: mesh.bindMatrixInverse } });
-    }
-    const material = new ShaderMaterial({
-      uniforms, defines: mesh.isSkinnedMesh ? { SKINNED_POINTS: 1 } : {}, transparent: true, depthWrite: false,
-      vertexShader: `
-        uniform float pointSize;
-        uniform float pixelRatio;
-        uniform vec2 mousePosition;
-        uniform float mouseRadius;
-        uniform float pointPush;
-        uniform float backdrop;
-        uniform float fusion;
-        uniform float globeAngle;
-        uniform float initials;
-        uniform float unfold;
-        uniform float fold;
-        uniform float viewTilt;
-        uniform vec3 scales;
-        uniform vec2 viewportRatio;
-        uniform float travel;
-        uniform float flowDirection;
-        attribute float sampleId;
-        varying float facing;
-        varying float edgeFade;
-        varying float merge;
-        varying float globeLight;
-        vec2 turn(vec2 p, float a) {
-          float c = cos(a), s = sin(a);
-          return vec2(c * p.x - s * p.y, s * p.x + c * p.y);
-        }
-        // One sample keeps its grid coordinates from the sphere through the
-        // contact surface. Project the square onto a disk, then onto the sphere.
-        vec3 contactSurface(float side, out float light, out float pressure) {
-          float id = mod(sampleId, side * side);
-          vec2 cell = vec2(mod(id, side), floor(id / side));
-          vec2 uv = (cell + .5) * (2.0 / side) - 1.0;
-          vec2 disk = uv * sqrt(1.0 - .5 * uv.yx * uv.yx);
-          float r2 = dot(disk, disk);
-          vec2 radial = 2.0 * disk * sqrt(max(0.0, 1.0 - r2));
-          vec3 ball = vec3(radial.x, 1.0 - 2.0 * r2, radial.y);
-
-          // A moving indentation with a raised rim suggests a tactile pad.
-          float flatten = smoothstep(0.0, .86, unfold);
-          float path = travel * 3.14159265;
-          vec2 contact = vec2(-.31 * cos(path), .22 * sin(2.0 * path + .52));
-          float d = length(uv - contact);
-          float indentation = exp(-6.8 * d * d);
-          float ridge = exp(-24.0 * (d - .58) * (d - .58));
-          pressure = flatten * (.86 * indentation + .53 * ridge);
-          float force = .30 + .23 * fold + .16 * sin(path);
-          float height = force * (.30 * ridge - indentation + .22);
-          height += .07 * fold * sin(path * 2.0 + uv.y * 2.1) * cos(uv.x * 2.2);
-          vec2 sheet = mix(disk, uv, .86);
-          vec3 q = mix(ball, vec3(sheet.x, height, sheet.y) * .84, flatten);
-          float tilt = viewTilt + mix(.05, mix(.24, .69 + .15 * sin(2.0 * path), fold), flatten);
-          q.xz = turn(q.xz, globeAngle);
-          q.yz = turn(q.yz, tilt);
-
-          float shade = .08 + .92 * smoothstep(-.1, .52, q.z);
-          float rim = smoothstep(.95, 1.0, max(abs(uv.x), abs(uv.y)));
-          float major = 1.0 - step(1.0, mod(cell.y, 4.0));
-          light = mix(shade, .36 + .10 * q.z + .67 * pressure + .25 * rim + .38 * major, flatten);
-          float stretch = mix(1.0, .95 * scales.x, smoothstep(.35, 1.0, unfold));
-          q.x *= mix(stretch, scales.y, fold);
-          q.yz *= mix(1.0, scales.y, fold);
-          return q * .373;
-        }
-        #ifdef SKINNED_POINTS
-          attribute vec4 skinIndex;
-          attribute vec4 skinWeight;
-          uniform sampler2D jointTexture;
-          uniform mat4 jointBind;
-          uniform mat4 jointInverse;
-          mat4 bone(float index) {
-            int width = textureSize(jointTexture, 0).x;
-            int offset = int(index) * 4;
-            ivec2 p = ivec2(offset % width, offset / width);
-            return mat4(texelFetch(jointTexture, p, 0), texelFetch(jointTexture, p + ivec2(1, 0), 0),
-                        texelFetch(jointTexture, p + ivec2(2, 0), 0), texelFetch(jointTexture, p + ivec2(3, 0), 0));
-          }
-        #endif
-        void main() {
-          float side = backdrop > .5 ? 45.0 : 73.0;
-          bool onGrid = sampleId < side * side;
-          if (!onGrid && fusion >= 1.0 && initials == 0.0) {
-            gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
-            gl_PointSize = 1.0;
-            return;
-          }
-          vec4 viewPosition = vec4(0.0, 0.0, 0.0, 1.0);
-          facing = 1.0;
-          if (fusion < 1.0) {
-            vec3 p = position, n = normal;
-            #ifdef SKINNED_POINTS
-              mat4 skin = skinWeight.x * bone(skinIndex.x) + skinWeight.y * bone(skinIndex.y)
-                        + skinWeight.z * bone(skinIndex.z) + skinWeight.w * bone(skinIndex.w);
-              mat4 transform = jointInverse * skin * jointBind;
-              p = (transform * vec4(p, 1.0)).xyz;
-              n = mat3(transform) * n;
-            #endif
-            facing = normalize(normalMatrix * n).z;
-            viewPosition = modelViewMatrix * vec4(p + normalize(n) * .0015, 1.0);
-          }
-          merge = 0.0;
-          float pressure = 0.0;
-          float grid = 0.0;
-          globeLight = 1.0;
-          if (fusion > 0.0) {
-            float delay = .22 * fract(sampleId * .618034);
-            merge = smoothstep(delay, .85 + delay * .65, fusion);
-            vec3 target = contactSurface(side, globeLight, pressure);
-            if (!onGrid) globeLight = 0.0;
-            grid = smoothstep(0.0, .95, unfold);
-            vec3 center = (viewMatrix * vec4(0.0, .05, 0.0, 1.0)).xyz;
-            float arc = sin(3.14159265 * merge);
-            vec3 offset = mix(viewPosition.xyz - center, target, merge);
-            offset.xy = turn(offset.xy, flowDirection * arc * (1.12 + delay));
-            offset.xy *= 1.0 + .17 * arc;
-            offset.z += flowDirection * .24 * arc;
-            // The two batched clouds store the final letter positions in local space.
-            if (initials > 0.0) {
-              float t = smoothstep(2.5 * delay, .45 + 2.5 * delay, initials);
-              grid *= 1.0 - t;
-              float sweep = sin(3.14159265 * t);
-              offset.xy = turn(offset.xy, flowDirection * sweep * .85);
-              offset.xy = mix(offset.xy, position.xy * scales.z, t);
-              globeLight = mix(globeLight, .36 + .62 * position.z, smoothstep(.9, 1.0, t));
-            }
-            viewPosition.xyz = center + offset;
-          }
-          vec2 away = viewPosition.xy - mousePosition;
-          float distance = length(away);
-          float influence = pow(1.0 - smoothstep(0.0, mouseRadius, distance), 2.0) * pointPush;
-          viewPosition.xy += away * influence * 1.35;
-          viewPosition.z += influence * mouseRadius * .25;
-          vec4 projected = projectionMatrix * viewPosition;
-          vec2 screen = projected.xy / projected.w;
-          float extent = mix(max(abs(screen.x), abs(screen.y)), length(screen * vec2(1.0, .88)), backdrop);
-          float spread = smoothstep(mix(.65, .62, backdrop), 1.0, extent) * mix(1.0, .8, backdrop) * (1.0 - merge);
-          vec2 grain = fract(sin(vec2(dot(position, vec3(12.9898, 78.233, 37.719)),
-                                      dot(position, vec3(39.3468, 11.135, 83.155)))) * 43758.5453) * 2.0 - 1.0;
-          viewPosition.xy += (normalize(screen + vec2(.0001)) * .035 + grain * .09) * spread;
-          viewPosition.z += spread * .08;
-          gl_Position = projectionMatrix * viewPosition;
-          gl_Position.xy *= viewportRatio;
-          vec2 edge = abs(gl_Position.xy / gl_Position.w);
-          float fadeExtent = mix(max(edge.x, edge.y), length(edge * vec2(1.0, .88)), backdrop);
-          edgeFade = 1.0 - smoothstep(mix(mix(.72, .45, backdrop), .92, merge), .99, fadeExtent);
-          float size = pointSize * mix(1.14, 1.43, merge);
-          float sensorSize = mix(1.92, 1.8, backdrop) + .97 * pressure;
-          gl_PointSize = pixelRatio * mix(size, sensorSize, grid);
-        }`,
-      fragmentShader: `
-        uniform vec3 pointColor;
-        uniform float opacity;
-        varying float facing;
-        varying float edgeFade;
-        varying float merge;
-        varying float globeLight;
-        void main() {
-          float surface = facing < -.08 ? 0.0 : .68 + .32 * sqrt(max(facing, 0.0));
-          float shade = mix(surface, globeLight, merge);
-          if (shade < .01 || edgeFade < .01) discard;
-          float radius = length(2.0 * gl_PointCoord - 1.0);
-          float coverage = 1.0 - smoothstep(.74, 1.0, radius);
-          gl_FragColor = vec4(pointColor, opacity * coverage * shade * edgeFade);
-          #include <colorspace_fragment>
-        }`
-    });
-    clouds.push({ material, kind }); return material;
-  }
-
-  async function actor(gltf, kind) {
-    const { x, turn, scale, offset, samples } = surfaces[kind];
-    const root = gltf.scene, normalized = new Group();
-    root.position.fromArray(offset);
-    normalized.add(root);
-    normalized.scale.setScalar(scale);
-    normalized.position.set(x, -.98, 0); normalized.rotation.y = turn;
-    figures.add(normalized);
-    const pointGeometries = [], meshes = [];
-    actors.push({ root: normalized, x, pointGeometries });
-    root.traverse(object => { if (object.isMesh) meshes.push(object); });
-    if (meshes.length !== samples.length) throw new Error('Incompatible model');
-    for (const [id, mesh] of meshes.entries()) {
-      const old = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      old.forEach(material => material.dispose());
-      // Invisible depth hides far-side points; the visible artwork is entirely dots.
-      mesh.material = new MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 3 });
-      depthPasses.push(mesh.material);
-      mesh.frustumCulled = false;
-      if (!samples[id]) continue;
-      const geometry = await surfacePoints(mesh, samples[id]);
-      const particles = new Points(geometry, pointMaterial(mesh, kind));
-      particles.renderOrder = 1; particles.frustumCulled = false; mesh.add(particles);
-      pointGeometries.push(geometry);
-    }
-    if (gltf.animations.length) {
-      const mixer = new AnimationMixer(root);
-      mixer.clipAction(gltf.animations[0]).play(); mixers.push(mixer);
-    }
-  }
-
-  function assignGridPoints() {
-    const sizes = actors.map(actor => actor.pointGeometries.reduce((sum, g) => sum + g.attributes.position.count, 0));
-    // Shuffle once so both colors cover the whole grid, including its smaller
-    // mobile subset. Keep the same IDs on the model parts and the two batches.
-    const ids = Float32Array.from({ length: sizes[0] + sizes[1] }, (_, i) => i);
-    for (let i = ids.length - 1; i > 0; i--) {
-      const j = Math.floor(random() * (i + 1));
-      [ids[i], ids[j]] = [ids[j], ids[i]];
-    }
-
-    const ink = sampleInitials();
-    let offset = 0;
-    for (const [side, actor] of actors.entries()) {
-      const geometry = new BufferGeometry();
-      geometry.setAttribute('sampleId', new Float32BufferAttribute(ids.subarray(offset, offset + sizes[side]), 1));
-      for (const part of actor.pointGeometries) {
-        const end = offset + part.attributes.position.count;
-        part.setAttribute('sampleId', new Float32BufferAttribute(ids.subarray(offset, end), 1));
-        offset = end;
-      }
-      const letters = new Float32BufferAttribute(sizes[side] * 3, 3);
-      for (let i = 0; i < letters.count; i++) {
-        const pixel = ink[Math.floor(random() * ink.length)];
-        letters.setXYZ(i, (pixel % 256 - 128 + random()) / 290,
-          (128 - Math.floor(pixel / 256) - random()) / 290, random());
-      }
-      geometry.setAttribute('position', letters);
-      const batch = new Points(geometry, pointMaterial({}, side ? 'robot' : 'human'));
-      batch.frustumCulled = false;
-      sphere.add(batch);
-    }
-  }
-
-  try {
-    const loader = new GLTFLoader();
-    await yieldToBrowser();
-    const [human, robot] = await Promise.all(models.map(data => loader.parseAsync(data, '')));
-    await yieldToBrowser();
-    await actor(human, 'human');
-    await yieldToBrowser();
-    await actor(robot, 'robot');
-    await yieldToBrowser();
-    assignGridPoints();
-    await renderer.compileAsync(scene, camera);
-    await yieldToBrowser();
-    if (context.isContextLost()) throw new Error('WebGL context lost while loading');
-  } catch (error) {
-    scene.traverse(object => {
-      object.geometry?.dispose();
-      (Array.isArray(object.material) ? object.material : [object.material]).forEach(material => material?.dispose());
-    });
-    renderer.dispose(); canvas.remove(); throw error;
-  }
-
+  const { canvas } = gl;
+  const random = sequence(surfaces.seed);
+  const actors = [readActor(models[0], 'human', ink, random)];
+  await new Promise(resolve => setTimeout(resolve, 0));
+  actors.push(readActor(models[1], 'robot', ink, random));
+  const pointer = { active: false, strength: 0, x: 0, y: 0 };
+  let compact, density, worldScale, separation, fusion;
+  let surface = {};
   const initial = { yaw: -.3, pitch: -.04 };
   let { yaw, pitch } = initial;
   let progress = 0, background = false, frameWidth = 0, frameHeight = 0;
@@ -381,22 +321,30 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
     return x * x * (3 - 2 * x);
   }
 
+
+  function initialize() {
+    for (const actor of actors) upload(gl, actor);
+    gl.enable(gl.CULL_FACE);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.polygonOffset(2, 3);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    if (gl.isContextLost()) throw new Error('WebGL context lost while loading');
+  }
+
   function updateFraming() {
-    if (!viewWidth) return;
+    if (!viewWidth || lost) return;
     const stage = isReduced() ? Number(progress >= .5) : progress;
-    const approach = ease(0, .50, stage);
-    const fusion = clamp((stage - .18) / .82, 0, 1);
-    for (const actor of actors) actor.root.position.x = actor.x * (1 - .82 * approach);
-    for (const depth of depthPasses) depth.visible = fusion === 0;
-    fusionUniforms.fusion.value = fusion;
-    sphere.visible = stage === 1;
-    figures.visible = !sphere.visible;
-    // Keep the approaching figures in frame, then give the sphere room to grow.
-    const sphereScale = interactive.matches ? 2.8 : 2.4;
-    camera.zoom = 1 + .34 * ease(0, .36, stage) + (sphereScale - 1.34) * ease(.27, 1, stage);
-    host.dataset.zoom = camera.zoom.toFixed(3);
-    camera.updateProjectionMatrix();
-    hoverUniforms.mouseRadius.value = clamp(viewWidth * .065, 14, 24) * (camera.right - camera.left) / (viewWidth * camera.zoom);
+    separation = 1 - .82 * ease(0, .5, stage);
+    fusion = clamp((stage - .18) / .82, 0, 1);
+    const sphereScale = compact ? 2.4 : 2.8;
+    const zoom = 1 + .34 * ease(0, .36, stage) + (sphereScale - 1.34) * ease(.27, 1, stage);
+    host.dataset.zoom = zoom.toFixed(3);
+    worldScale = Math.min(viewWidth, viewHeight) * zoom / (compact ? 1.12 : 1.3);
+    gl.uniform2f(u.projection, worldScale / viewWidth, worldScale / viewHeight);
+    gl.uniform1f(u.fusion, fusion);
+    gl.uniform1f(u.mouseRadius, clamp(viewWidth * .065, 14, 24) * 2 / worldScale);
   }
 
   function announce() {
@@ -414,51 +362,79 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
     lastTime = time;
     // Keep the user's orientation as a separate offset. A full turn takes
     // about 33 seconds on the sphere and 80 seconds behind the text.
-    const unfold = fusionUniforms.unfold.value;
+    const { unfold = 0, finish = 0, fold = 0, travel = 0, waveScale = 1, scale = 1, finalScale = 1 } = surface;
     if (reduced) spin = 0;
     else if (!drag?.active) spin = wrap(spin + delta * (.19 + (Math.PI / 40 - .19) * unfold));
-    fusionUniforms.globeAngle.value = spin - yaw;
-    fusionUniforms.viewTilt.value = pitch * (1 - .58 * unfold);
     const target = pointer.active && !drag ? 1 : 0;
     pointer.strength = reduced ? target : pointer.strength + (target - pointer.strength) * (1 - Math.exp(-delta * 16));
     if (!target && pointer.strength < .002) pointer.strength = 0;
-    hoverUniforms.pointPush.value = pointer.strength;
-    figures.rotation.set(pitch, yaw, 0);
-    if (figures.visible) {
-      for (const mixer of mixers) mixer.setTime(reduced ? 0 : time / 1000);
-      scene.updateMatrixWorld(true);
-      for (const skeleton of skeletons) skeleton.update();
+    gl.uniform2f(u.rotation, yaw, pitch);
+    gl.uniform2f(u.mousePosition, pointer.x, pointer.y);
+    gl.uniform1f(u.pointPush, pointer.strength);
+    gl.uniform1f(u.globeAngle, spin - yaw);
+    gl.uniform1f(u.viewTilt, pitch * (1 - .58 * unfold));
+    gl.uniform1f(u.initials, finish);
+    gl.uniform1f(u.unfold, unfold);
+    gl.uniform1f(u.fold, fold);
+    gl.uniform1f(u.travel, travel);
+    gl.uniform3f(u.scales, waveScale, scale, finalScale);
+
+    gl.depthMask(true);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (fusion < 1) for (const actor of actors) poseAt(actor, reduced ? 0 : time);
+    // Hide far-side points with one depth pass per figure. When merging,
+    // the points leave the surfaces, so neither mesh needs to be drawn.
+    for (let depth = fusion === 0 ? 1 : 0; depth >= 0; depth--) {
+      // Offset the occluders only. Some drivers also bias point depth
+      // unpredictably if this remains enabled when drawing the dots.
+      if (depth) gl.enable(gl.POLYGON_OFFSET_FILL);
+      else gl.disable(gl.POLYGON_OFFSET_FILL);
+      gl.uniform1i(u.depthPass, depth);
+      gl.depthMask(Boolean(depth));
+      gl.colorMask(!depth, !depth, !depth, !depth);
+      for (const actor of actors) {
+        const human = actor.kind === 'human';
+        if (fusion < 1) {
+          gl.uniformMatrix4x3fv(u.joints, false, actor.pose);
+          gl.uniform1f(u.actorX, separation * (human ? -.51 : .53));
+        }
+        if (depth) {
+          gl.bindVertexArray(actor.depth);
+          gl.drawElements(gl.TRIANGLES, actor.triangles.length, gl.UNSIGNED_SHORT, 0);
+        } else {
+          gl.uniform1f(u.flowDirection, human ? -1 : 1);
+          gl.uniform3fv(u.pointColor, actor.color);
+          gl.bindVertexArray(actor.points);
+          const grid = compact ? actor.compact : actor.desktop;
+          gl.drawArrays(gl.POINTS, 0, fusion === 1 && !finish && grid >= 0 ? grid : actor.count);
+        }
+      }
     }
-    renderer.render(scene, camera);
     if (!canvas.dataset.ready) canvas.dataset.ready = 'true';
   }
-  // Keep the hero's projection in CSS pixels on the wider background canvas.
-  // Allocate the new buffer once per handoff, never scale the canvas with CSS.
-  const density = () => Math.min(devicePixelRatio || 1, background ? 2 : 4);
-  function sizeBuffer(ratio) {
+
+  // Use CSS pixels for projection even as the canvas expands behind the text.
+  const pixelRatio = () => Math.min(devicePixelRatio || 1, background ? 2 : 4);
+  function sizeBuffer() {
     const width = frameWidth || viewWidth, height = frameHeight || viewHeight;
-    renderer.setDrawingBufferSize(width, height, ratio);
-    fusionUniforms.viewportRatio.value.set(viewWidth / width, viewHeight / height);
-    for (const { material } of clouds) {
-      material.uniforms.pixelRatio.value = ratio;
-      material.uniforms.pointSize.value = interactive.matches ? 1.62 : 1.13;
-    }
+    density = pixelRatio();
+    const w = Math.floor(width * density), h = Math.floor(height * density);
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    gl.viewport(0, 0, w, h);
+    gl.uniform2f(u.viewportRatio, viewWidth / width, viewHeight / height);
+    gl.uniform1f(u.pixelRatio, density);
+    gl.uniform1f(u.pointSize, compact ? 1.13 : 1.62);
+    gl.uniform1f(u.backdrop, Number(compact));
   }
   function resize() {
     const { width, height } = host.getBoundingClientRect();
-    if (!width || !height) return;
-    // Match dense displays and browser zoom; a 2× cap visibly upscales at 2.5×/3×.
-    const ratio = density();
-    if (width === viewWidth && height === viewHeight && ratio === renderer.getPixelRatio() &&
-        backdrop.value === Number(!interactive.matches) && wrapper.dataset.scene === 'ready') return;
+    if (!width || !height || lost) return;
+    if (width === viewWidth && height === viewHeight && density === pixelRatio() &&
+        compact === !interactive.matches && wrapper.dataset.scene === 'ready') return;
     viewWidth = width; viewHeight = height;
-    sizeBuffer(ratio);
-    // Feather the silhouettes at the edges of the compact hero.
-    backdrop.value = interactive.matches ? 0 : 1;
-    const framing = interactive.matches ? 1.3 : 1.12;
-    const halfWidth = Math.max(framing, framing * width / height), halfHeight = halfWidth * height / width;
-    camera.left = -halfWidth; camera.right = halfWidth; camera.top = halfHeight; camera.bottom = -halfHeight;
-    updateFraming(); updateAccess(); requestRender();
+    compact = !interactive.matches;
+    sizeBuffer(); updateFraming(); updateAccess(); requestRender();
   }
   function updateAccess() {
     const enabled = interactive.matches && !lost && !background;
@@ -481,30 +457,27 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
     updateFraming(); announce();
   }
   function setBackground(pose) {
-    const { width = 0, height = 0, finish = 0, unfold = 0, fold = 0, travel = 0,
-      waveScale = 1, scale = 1, finalScale = 1 } = pose;
-    fusionUniforms.initials.value = finish;
-    fusionUniforms.unfold.value = unfold;
-    fusionUniforms.fold.value = fold;
-    fusionUniforms.travel.value = travel;
-    fusionUniforms.scales.value.set(waveScale, scale, finalScale);
+    surface = pose || {};
+    const { width = 0, height = 0 } = surface;
     if (frameWidth === width && frameHeight === height) return;
     frameWidth = width; frameHeight = height;
     background = Boolean(pose);
-    sizeBuffer(density());
+    sizeBuffer();
     host.toggleAttribute('data-background', background);
     updateAccess();
   }
   function clearPointer(immediate = false) {
     pointer.active = false;
-    if (immediate) pointer.strength = hoverUniforms.pointPush.value = 0;
+    if (immediate) pointer.strength = 0;
   }
   function setTheme() {
+    if (lost) return;
     const style = getComputedStyle(wrapper);
     const dark = document.documentElement.dataset.theme === 'dark';
-    for (const { material, kind } of clouds) {
-      material.uniforms.pointColor.value.set(style.getPropertyValue(`--kw-${kind}`).trim());
-      material.uniforms.opacity.value = dark ? .98 : .92;
+    gl.uniform1f(u.opacity, dark ? .98 : .92);
+    for (const actor of actors) {
+      const hex = style.getPropertyValue(`--kw-${actor.kind}`).trim();
+      actor.color = hex.slice(1).match(/../g).map(pair => parseInt(pair, 16) / 255);
     }
   }
   function cancelDrag() {
@@ -537,6 +510,10 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
     pitch = clamp(drag.pitch + (drag.touch ? 0 : dy * .007), -.4, .4);
     announce(); requestRender();
   }
+
+  initialize();
+  canvas.setAttribute('aria-hidden', 'true');
+  host.append(canvas);
   host.addEventListener('pointerdown', pointerDown);
   host.addEventListener('pointerup', cancelDrag);
   host.addEventListener('pointercancel', cancelDrag);
@@ -545,10 +522,8 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
     if (drag) return pointerMove(event);
     if (event.buttons || event.pointerType === 'touch' || lost) return;
     const box = host.getBoundingClientRect();
-    hoverUniforms.mousePosition.value.set(
-      (camera.left + (event.clientX - box.left) / box.width * (camera.right - camera.left)) / camera.zoom,
-      (camera.top - (event.clientY - box.top) / box.height * (camera.top - camera.bottom)) / camera.zoom
-    );
+    pointer.x = (event.clientX - box.left - box.width / 2) * 2 / worldScale;
+    pointer.y = (box.top + box.height / 2 - event.clientY) * 2 / worldScale;
     pointer.active = true; requestRender();
   });
   host.addEventListener('pointerleave', () => { clearPointer(); requestRender(); });
@@ -576,7 +551,8 @@ export async function mountResearchScene(wrapper, { context, models, requestRend
   if ('ResizeObserver' in window) new ResizeObserver(resize).observe(host);
   window.addEventListener('resize', resize, { passive: true });
   interactive.addEventListener('change', updateAccess);
-  canvas.addEventListener('webglcontextrestored', () => {
+  canvas.addEventListener('webglcontextrestored', async () => {
+    try { u = await createProgram(gl); initialize(); } catch { return; }
     lost = false; resize(); setTheme();
     wrapper.dataset.scene = 'ready'; requestRender();
   });

@@ -5,6 +5,7 @@ layout: compress
 <html lang="en" class="no-js">
 <head>
 {% include head.html %}{% include head/custom.html %}
+{% if page.url == '/' %}<script src="{{ '/assets/js/research-atmosphere.min.js' | relative_url }}?v={{ site.research_versions.scripts }}" defer></script>{% endif %}
 </head>
 <body class="research-site{% if page.url == '/' %} home-page{% endif %}">
 <a class="skip-to-content" href="#main">Skip to content</a>
@@ -37,10 +38,5 @@ layout: compress
   {{ content }}
 </main>
 <footer class="research-footer"><span>© {{ site.time | date: '%Y' }} Kenny Wong · CUHK</span><span><a href="mailto:klhwong3@outlook.com">klhwong3@outlook.com</a><a href="{{ '/sitemap/' | relative_url }}">Sitemap</a></span></footer>
-{% if page.url == '/' %}
-<script src="{{ '/assets/js/research-banner.js' | relative_url }}?v={{ site.research_versions.scripts }}" defer></script>
-<script src="{{ '/assets/js/research-atmosphere.js' | relative_url }}?v={{ site.research_versions.scripts }}" defer></script>
-<script src="{{ '/assets/js/research-interests.js' | relative_url }}?v={{ site.research_versions.scripts }}" defer></script>
-{% endif %}
 </body>
 </html>

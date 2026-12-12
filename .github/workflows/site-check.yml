@@ -23,7 +23,7 @@ jobs:
         run: |
           npm install --no-package-lock --no-audit --no-fund
           npm run build:research
-          git diff --exit-code --stat -- assets/js/research-3d.min.js*
+          git diff --exit-code --stat -- assets/js/research-*.min.js files/research/*.points.gz
       - name: Build with GitHub Pages dependencies
         run: bundle exec jekyll build --destination _site
       - name: Install isolated browser test dependency

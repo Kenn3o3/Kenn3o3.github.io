@@ -1,10 +1,8 @@
 /* Ambient footage runs only while visible and motion is welcome. */
-(() => {
-  const banner = document.querySelector('.experiment-banner');
-  if (!banner) return;
+export function observeFootage(banner, reduced) {
+  if (!('IntersectionObserver' in window)) return;
   const videos = [...banner.querySelectorAll('video')];
   if (!videos.length) return;
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let visible = false;
   let pending = false;
   let request = 0;
@@ -32,12 +30,10 @@
   };
 
   pause();
-  reduced.addEventListener('change', update);
-  document.addEventListener('visibilitychange', update);
   window.addEventListener('pagehide', pause);
-  window.addEventListener('pageshow', update);
   new IntersectionObserver(entries => {
     visible = entries[0].isIntersecting && entries[0].intersectionRatio > 0;
     update();
   }, { threshold: [0, 0.01] }).observe(banner);
-})();
+  return update;
+}

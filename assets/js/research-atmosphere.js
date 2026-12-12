@@ -1,4 +1,7 @@
 /* The hero follows native page scrolling. Its CSS grid remains when WebGL is unavailable. */
+import './research-interests.js';
+import { observeFootage } from './research-banner.js';
+
 (() => {
   const wrapper = document.querySelector('.research-atmosphere');
   if (!wrapper) return;
@@ -19,28 +22,46 @@
   let frame = 0, previousTime = 0, nextAmbient = 0, clock = 0;
   let start = 0, span = 0, target = 0, progress = 0;
 
+  // Give the illustration first use of the connection. Keep footage
+  // independent if the scene fails or takes a long time to load.
+  let updateFootage;
+  let footageTimer = setTimeout(startFootage, 2000);
+  function startFootage() {
+    if (!footageTimer) return;
+    clearTimeout(footageTimer);
+    footageTimer = 0;
+    updateFootage = observeFootage(banner, reduced);
+  }
+
   async function loadScene() {
     wrapper.dataset.scene = 'loading';
     try {
       canvas = document.createElement('canvas');
-      const gl = canvas.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'low-power' });
+      const gl = canvas.getContext('webgl2', { alpha: true, antialias: false, powerPreference: 'low-power' });
       if (!gl) throw new Error('WebGL2 unavailable');
       const model = async url => {
-        const response = await fetch(url);
+        const response = await fetch(url, { priority: 'high' });
         if (!response.ok) throw new Error('Model unavailable');
-        return response.arrayBuffer();
+        // Some hosts already apply Content-Encoding: gzip to .gz files.
+        const data = await response.arrayBuffer();
+        if (new DataView(data).getUint16(0) !== 0x1f8b) return data;
+        const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));
+        return new Response(stream).arrayBuffer();
       };
-      const [{ mountResearchScene }, human, robot] = await Promise.all([
-        import(sceneURL.href), model(wrapper.dataset.humanModel), model(wrapper.dataset.robotModel)
+      const [mountResearchScene, human, robot] = await Promise.all([
+        import(sceneURL.href).then(module => module.prepareScene(gl)),
+        model(wrapper.dataset.humanModel), model(wrapper.dataset.robotModel)
       ]);
       scene = await mountResearchScene(wrapper, {
-        context: gl, models: [human, robot], requestRender, seekProgress,
+        models: [human, robot], requestRender, seekProgress,
         isReduced: () => reduced.matches
       });
       wrapper.dataset.scene = 'ready';
       update();
     } catch {
       wrapper.dataset.scene = 'fallback';
+    } finally {
+      startFootage();
     }
   }
 
@@ -115,8 +136,8 @@
     const cy = mix(pathY, markY - distance, smooth(finish * 1.8));
     const scale = mix(loopScale, finalScale, smooth(finish * 1.33));
     scene.setBackground({ width, height, unfold, fold, travel, finish, scale, finalScale, waveScale });
-    canvas.style.width = width + 'px';
-    canvas.style.height = height + 'px';
+    if (canvas.style.width !== width + 'px') canvas.style.width = width + 'px';
+    if (canvas.style.height !== height + 'px') canvas.style.height = height + 'px';
     canvas.style.transform = `translate3d(-50%, ${Math.round(cy - height / 2)}px, 0)`;
     const ink = mix(1, mix(.61, compact ? .30 : .388, fold), smooth(unfold * 1.32));
     canvas.style.opacity = mix(ink, .94, smooth((finish - .42) / .54));
@@ -206,6 +227,7 @@
     cancelAnimationFrame(frame); frame = 0; previousTime = 0;
     measure();
     updateMotion();
+    updateFootage?.();
     if (!active()) { scene?.cancelDrag(); return; }
     setPosition(target, true);
     requestRender();

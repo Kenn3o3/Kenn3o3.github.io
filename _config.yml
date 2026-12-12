@@ -19,8 +19,8 @@ repository               : "Kenn3o3/Kenn3o3.github.io"
 # Bump only the affected group when publishing new assets.
 research_versions:
   styles: 7
-  scripts: 6
-  models: 1
+  scripts: 7
+  models: 2
 
 # Site Author - The following control what appear as part of the author content on the side bar.
 #               If a field is blank the icon and link will not appear, otherwise it will be shown.
@@ -186,6 +186,9 @@ exclude:
   - .sass-cache
   - assets/js/_main.js
   - assets/js/research-3d.js
+  - assets/js/research-atmosphere.js
+  - assets/js/research-banner.js
+  - assets/js/research-interests.js
   - assets/js/plugins
   - assets/js/vendor
   - CHANGELOG

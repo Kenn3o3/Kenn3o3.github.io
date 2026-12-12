@@ -13,7 +13,7 @@ redirect_from:
   <div class="profile-copy">
     <h1 id="home-title"><span class="given-name">Kenny</span> Wong <span lang="zh">王力恒</span></h1>
     <div class="profile-role">
-      <img src="{{ '/images/profile_pic-336.webp' | relative_url }}" width="56" height="56" alt="Kenny Wong">
+      <img src="{{ '/images/profile_pic-144.webp' | relative_url }}" width="56" height="56" alt="Kenny Wong">
       <p><span>MPhil in Computer Science &amp; Engineering</span> The Chinese University of Hong Kong</p>
     </div>
   </div>
@@ -29,7 +29,7 @@ redirect_from:
       <a href="{{ site.author.cv | relative_url }}" title="Academic CV (PDF)">CV</a>
     </div>
   </div>
-  <div class="research-atmosphere" data-human-model="{{ '/files/research/human.glb' | relative_url }}?v={{ site.research_versions.models }}" data-robot-model="{{ '/files/research/unitree-g1.glb' | relative_url }}?v={{ site.research_versions.models }}">
+  <div class="research-atmosphere" data-human-model="{{ '/files/research/human.points.gz' | relative_url }}?v={{ site.research_versions.models }}" data-robot-model="{{ '/files/research/unitree-g1.points.gz' | relative_url }}?v={{ site.research_versions.models }}">
     <span class="kw-mark" aria-hidden="true"></span>
     <div class="research-figures" aria-hidden="true"></div>
   </div>
@@ -39,7 +39,7 @@ redirect_from:
   <figcaption class="banner-caption"><b>Vision × Touch</b><span></span>Camera and tactile sensor recordings</figcaption>
   {% assign tasks = 'jar,usb,pencil,erasing' | split: ',' %}
   {% for task in tasks %}
-  <div class="banner-panel"><video muted loop playsinline preload="metadata" poster="{{ '/images/research/task-' | append: task | append: '.webp' | relative_url }}" aria-hidden="true" tabindex="-1"><source src="{{ '/files/research/task-' | append: task | append: '.mp4' | relative_url }}" type="video/mp4"></video></div>
+  <div class="banner-panel"><video muted loop playsinline preload="none" poster="{{ '/images/research/task-' | append: task | append: '.webp' | relative_url }}" aria-hidden="true" tabindex="-1"><source src="{{ '/files/research/task-' | append: task | append: '.mp4' | relative_url }}" type="video/mp4"></video></div>
   {% endfor %}
 </figure>
 
