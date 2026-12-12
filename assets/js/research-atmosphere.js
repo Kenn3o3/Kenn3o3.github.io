@@ -13,7 +13,7 @@
   sceneURL.search = sourceURL.search;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const stacked = matchMedia('(max-width: 800px)');
-  const greetingInterval = 1000 / 30, twinkleInterval = 1000 / 15;
+  const ambientInterval = 1000 / 30;
   let scene, canvas, visible = false, dirty = false, placed = false;
   let layout, position = 0, poseDirty = true;
   let frame = 0, previousTime = 0, nextAmbient = 0, clock = 0;
@@ -82,7 +82,7 @@
     };
     poseDirty = true;
     readScroll();
-    if (placed) requestRender();
+    if (placed) { updateMotion(); requestRender(); }
   }
 
   function readScroll() {
@@ -104,8 +104,8 @@
     }
     const { width, height, compact, landing, enterSpan, unfoldSpan, exitSpan,
       startY, stripY, centerY, markY, waveScale, loopScale, finalScale } = layout;
-    // Unroll across the top of the footage. The strip then passes in front
-    // of the trails as they turn into a pair of loops in the reading area.
+    // The sphere flattens above the footage. Tilt the surface into view
+    // as the strip scrolls past, then land the initials above Contact.
     const unfold = unit(distance / unfoldSpan);
     const fold = smooth((distance - .38 * enterSpan) / (.85 * enterSpan));
     const travel = (distance - .8 * enterSpan) / (landing - .7 * (exitSpan + enterSpan));
@@ -118,7 +118,7 @@
     canvas.style.width = width + 'px';
     canvas.style.height = height + 'px';
     canvas.style.transform = `translate3d(-50%, ${Math.round(cy - height / 2)}px, 0)`;
-    const ink = mix(1, compact ? .29 : .37, smooth(unfold * 1.36));
+    const ink = mix(1, mix(.61, compact ? .30 : .388, fold), smooth(unfold * 1.32));
     canvas.style.opacity = mix(ink, .94, smooth((finish - .42) / .54));
     placed = true;
   }
@@ -132,7 +132,7 @@
       scene.setProgress(value);
     }
     poseDirty = true;
-    if (force || placed !== (position > span)) updateMotion();
+    updateMotion();
   }
 
   function seekProgress(value) {
@@ -161,8 +161,8 @@
     scene.render(reduced.matches ? 0 : clock, reduced.matches);
   }
 
-  // Scrolling updates the pose at display speed. At rest only brightness
-  // and glint size change in the background, at half the greeting rate.
+  // Scroll at display speed. The greeting and the rotating surface share
+  // one idle clock, which stops when the signature is complete.
   function tick(now) {
     frame = 0;
     if (!active()) return;
@@ -182,11 +182,11 @@
       setPosition(ease && step < Math.abs(gap) ? position + Math.sign(gap) * step : target);
       dirty = true;
     }
-    const ambient = !reduced.matches && (position > span || visible);
+    const motion = wrapper.dataset.motion;
+    const ambient = motion === 'rotating' || motion === 'running';
     if (ambient) {
       clock += delta;
       if (now + .5 >= nextAmbient) {
-        const ambientInterval = position > span ? twinkleInterval : greetingInterval;
         nextAmbient = (Math.floor((now + .5) / ambientInterval) + 1) * ambientInterval;
         dirty = true;
       }
@@ -197,8 +197,10 @@
   }
 
   function updateMotion() {
-    wrapper.dataset.motion = document.hidden ? 'paused' : reduced.matches ? 'reduced'
-      : position > span ? 'twinkling' : visible ? 'running' : 'paused';
+    const motion = document.hidden ? 'paused' : reduced.matches ? 'reduced'
+      : position >= span + layout.landing ? 'still'
+      : position > span ? 'rotating' : visible ? 'running' : 'paused';
+    if (wrapper.dataset.motion !== motion) wrapper.dataset.motion = motion;
   }
   function update() {
     cancelAnimationFrame(frame); frame = 0; previousTime = 0;

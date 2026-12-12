@@ -50,15 +50,6 @@
     canvas { position: fixed; top: 0; left: 50%; }
   }
 }
-.ticks {
-  position: absolute; inset: 0 0 auto; display: flex; justify-content: space-between; pointer-events: none;
-  &.bottom { inset: auto 0 0; }
-  &::before, &::after {
-    content: ""; width: 13px; height: 13px; opacity: .62;
-    background: linear-gradient(var(--mid),var(--mid)) center / 100% 1px no-repeat,
-                linear-gradient(var(--mid),var(--mid)) center / 1px 100% no-repeat;
-  }
-}
 .experiment-banner {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px;
   video { display: block; width: 100%; aspect-ratio: 8 / 3; object-fit: cover; }

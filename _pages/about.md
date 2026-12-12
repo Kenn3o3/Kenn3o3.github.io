@@ -32,7 +32,6 @@ redirect_from:
   <div class="research-atmosphere" data-human-model="{{ '/files/research/human.glb' | relative_url }}?v={{ site.research_versions.models }}" data-robot-model="{{ '/files/research/unitree-g1.glb' | relative_url }}?v={{ site.research_versions.models }}">
     <span class="kw-mark" aria-hidden="true"></span>
     <div class="research-figures" aria-hidden="true"></div>
-    <span class="ticks" aria-hidden="true"></span><span class="ticks bottom" aria-hidden="true"></span>
   </div>
 </section>
 

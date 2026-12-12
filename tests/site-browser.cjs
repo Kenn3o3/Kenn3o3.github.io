@@ -485,8 +485,7 @@ async function checkWavingScene(browser, origin) {
     const motion = await page.evaluate(({ ticks, quarterTicks, seams }) => {
       const frames = window.__waveProbe.frames;
       const at = tick => frames[ticks.indexOf(tick)];
-      // Brightness varies even on stationary joints. Count movement into and
-      // out of transparent pixels instead of treating every glint as a wave.
+      // Count movement into and out of transparent pixels at each joint.
       const moved = (a, b, i) => (!a[i] && b[i] > 8) || (!b[i] && a[i] > 8);
       const changed = (a, b, side, armsOnly = false) => {
         let count = 0;
@@ -561,7 +560,7 @@ async function checkWavingScene(browser, origin) {
       }
       return { pixels, rgb: sum.map(value => value / pixels) };
     }));
-    assert.ok(robotColors.every(color => color.pixels > 0 && Math.min(color.rgb[1], color.rgb[2]) > color.rgb[0] + 8), 'G1 dots should remain visibly teal in dark and light themes');
+    assert.ok(robotColors.every(color => color.pixels > 0 && color.rgb[2] > color.rgb[1] + 5 && color.rgb[1] > color.rgb[0] + 8), 'G1 dots should remain visibly blue in dark and light themes');
     report.waving = { assets, camera, sampledSeconds: quarterTicks.at(-1) * clockStep / 1000, ...motion, ...rendering, robotColors };
     // Save the GPU-only frames for visual review of joint movement and dot density.
     const captures = await page.evaluate(indices => indices.map(index => window.__waveProbe.frames[index]).map(frame => {
@@ -728,19 +727,19 @@ async function checkResearchScene(browser, origin, expectedParagraphs) {
   assert.equal(await sceneDraws(scene), still, 'Reduced motion must not run an idle WebGL render loop');
   await scene.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
   await scene.waitForFunction(before => window.__sceneDraws > before, { polling: 50 }, still);
-  await scene.$eval('.research-footer', element => element.scrollIntoView({ block: 'end', behavior: 'instant' }));
-  await scene.waitForSelector('.research-atmosphere[data-motion="twinkling"]');
+  await scene.evaluate(() => scrollTo({ top: 880, behavior: 'instant' }));
+  await scene.waitForSelector('.research-atmosphere[data-motion="rotating"]');
   const background = await context.newPage();
   await scene.waitForFunction(() => document.hidden && document.querySelector('.research-atmosphere').dataset.motion === 'paused', { polling: 50 });
   const paused = await sceneDraws(scene);
   await new Promise(resolve => setTimeout(resolve, 250));
-  assert.equal(await sceneDraws(scene), paused, 'Hidden tabs must stop drawing even while the stars are visible');
+  assert.equal(await sceneDraws(scene), paused, 'Hidden tabs must stop drawing the rotating surface');
   await scene.bringToFront(); await background.close();
   await scene.waitForFunction(before => window.__sceneDraws > before, { polling: 50 }, paused);
   await scene.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   await scene.waitForSelector('.research-atmosphere[data-motion="running"]');
   await setAppearance(scene, 'light');
-  report.scene.motion = { reducedIdlePaused: true, directInteractionRenders: true, backgroundTwinkles: true, returnResumes: true, hiddenPaused: true };
+  report.scene.motion = { reducedIdlePaused: true, directInteractionRenders: true, backgroundRotates: true, returnResumes: true, hiddenPaused: true };
   report.scene.resources = await Promise.all(responses);
   assert.equal(report.scene.resources.filter(resource => new URL(resource.url).pathname.endsWith('.glb')).length, 2, 'The scene should load exactly two model files');
   assert.equal(new Set(requests).size, requests.length, 'Scrolling and resizing must not download scene resources again');
@@ -835,13 +834,34 @@ async function checkScrollArtwork(page, width) {
   const handoff = width > 800 ? 76 : 145;
   await scroll(handoff);
   await page.waitForSelector('.research-atmosphere[data-research-progress="1.000"] .research-figures:not([data-background])');
+  if (width === 1440) {
+    await page.focus('.research-figures');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowUp');
+    const box = await page.$eval('.research-figures', element => {
+      const rect = element.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    });
+    await page.mouse.move(box.x, box.y);
+    await page.mouse.down();
+    await settleScene(page);
+    const held = await captureScenePixels(page);
+    await settleScene(page);
+    const later = await captureScenePixels(page);
+    await page.mouse.up();
+    assert.ok(await page.evaluate((held, later) => {
+      const frames = window.__waveProbe.frames;
+      return frames[held].pixels.every((value, i) => value === frames[later].pixels[i]);
+    }, held, later), 'Holding the sphere still must freeze every dot without random flashes');
+  }
+  const angles = await sceneAngles(page);
   const globe = await radius();
   await scroll(handoff + 16);
   await page.waitForSelector('.research-figures[data-background]');
   const scale = await radius() / globe;
-  assert.ok(Math.abs(scale - 1) < .2, `The sphere must keep its scale as the star trails begin (×${scale})`);
+  assert.ok(Math.abs(scale - 1) < .2, `The sphere must keep its scale as the grid unfolds (×${scale})`);
   await scroll(880);
-  await page.waitForSelector('.research-atmosphere[data-motion="twinkling"]');
+  await page.waitForSelector('.research-atmosphere[data-motion="rotating"]');
   await checkSceneAffordance(page, false);
   await settleScene(page);
   const size = await page.evaluate(() => {
@@ -870,43 +890,48 @@ async function checkScrollArtwork(page, width) {
     } while (performance.now() - start < 600);
     return { calls, ms: performance.now() - start, surfaces: probe.colorSurfaces + probe.depthSurfaces - colorSurfaces - depthSurfaces };
   });
-  assert.ok(cadence.calls.length >= 2 && cadence.calls.length <= 1 + Math.ceil(cadence.ms * .020), `Idle twinkling should redraw at most 20 times per second: ${JSON.stringify(cadence)}`);
-  assert.ok(!cadence.surfaces && cadence.calls.every(calls => calls === 2), 'Each twinkle frame should consist of two point batches');
+  assert.ok(cadence.calls.length >= 2 && cadence.calls.length <= 1 + Math.ceil(cadence.ms * .030), `Idle rotation should render at most 30 times per second: ${JSON.stringify(cadence)}`);
+  assert.ok(!cadence.surfaces && cadence.calls.every(calls => calls === 2), 'Each rotation frame should consist of two point batches');
   const idle = await captureScenePixels(page);
+  // Hold the angle fixed for a scroll round trip. This separates the effect
+  // of the pressure deformation from the continuous rotation measured above.
+  await page.evaluate(() => {
+    const raf = requestAnimationFrame, now = performance.now() + 80;
+    window.__waveProbe.resume = () => { window.requestAnimationFrame = raf; };
+    window.requestAnimationFrame = callback => raf(() => callback(now));
+  });
   async function readingFrame(top) {
     await scroll(top);
     await settleScene(page);
     assert.ok(await centered(), 'The original canvas should stay centered and transparent to clicks');
-    return captureScenePixels(page);
+    return captureScenePixels(page, () => page.evaluate(() => window.dispatchEvent(new Event('themechange'))));
   }
+  const start = await readingFrame(880);
   const next = await readingFrame(1120);
   const back = await readingFrame(880);
-  const motion = await page.evaluate((first, idle, next, back) => {
-    const { pixels } = window.__waveProbe.frames[first];
-    const stationary = window.__waveProbe.frames[idle].pixels;
-    let brighter = 0, dimmer = 0;
-    for (let i = 3; i < pixels.length; i += 4) {
-      if (stationary[i] > pixels[i] + 2) brighter++;
-      if (stationary[i] < pixels[i] - 2) dimmer++;
-    }
-    // Compare the shape in coarse cells, independent of the intensity of individual stars.
-    const [a, b, c, d] = [first, idle, next, back].map(index => {
-      const { pixels, width, height } = window.__waveProbe.frames[index];
-      const cells = new Set();
-      for (let i = 0; i < width * height; i++) if (pixels[i * 4 + 3] > 2) {
-        cells.add(Math.floor(i % width * 48 / width) + 48 * Math.floor(Math.floor(i / width) * 48 / height));
-      }
-      return cells;
-    });
-    const drift = cells => 1 - 2 * [...cells].filter(cell => a.has(cell)).length / (a.size + cells.size);
-    return { brighter, dimmer, minCells: Math.min(a.size, b.size, c.size, d.size), idle: drift(b), scrolled: drift(c), reversed: drift(d) };
-  }, first, idle, next, back);
-  const noise = Math.max(motion.idle, motion.reversed);
-  assert.ok(motion.brighter > 30 && motion.dimmer > 30, `Individual stars should brighten and dim independently: ${JSON.stringify(motion)}`);
-  assert.ok(motion.minCells > 16 && noise < .12 && motion.scrolled > noise + .04, `Only scrolling should reshape the visible star trails, and reversing it must restore their outline: ${JSON.stringify(motion)}`);
-  (report.sceneView.twinkle ||= []).push({ width, scale, cadence, motion });
+  const motion = await page.evaluate((first, idle, start, next, back) => {
+    const probe = window.__waveProbe;
+    probe.resume();
+    const pixels = index => probe.frames[index].pixels;
+    const moved = (a, b) => {
+      const from = pixels(a), to = pixels(b);
+      let count = 0;
+      for (let i = 3; i < from.length; i += 4) if (!from[i] && to[i] > 8) count++;
+      return count;
+    };
+    const returned = pixels(back);
+    return { rotated: moved(first, idle), deformed: moved(start, next),
+      restored: pixels(start).every((value, index) => value === returned[index]) };
+  }, first, idle, start, next, back);
+  assert.ok(motion.rotated > 100 && motion.deformed > 100 && motion.restored,
+    `The grid must rotate at rest and deform reversibly on scroll: ${JSON.stringify(motion)}`);
+  (report.sceneView.rotation ||= []).push({ width, scale, cadence, motion });
   await scroll(await page.evaluate(() => document.documentElement.scrollHeight));
+  await page.waitForSelector('.research-atmosphere[data-motion="still"]');
   await settleScene(page);
+  const draws = await page.evaluate(() => window.__waveProbe.points);
+  await settleScene(page);
+  assert.equal(await page.evaluate(() => window.__waveProbe.points), draws, 'The completed KW signature should stop drawing');
   const frame = await captureScenePixels(page, () => page.evaluate(() => window.dispatchEvent(new Event('themechange'))));
   const mark = await page.evaluate(index => {
     const { width, height, pixels } = window.__waveProbe.frames[index];
@@ -928,6 +953,7 @@ async function checkScrollArtwork(page, width) {
   await scroll(0);
   await page.waitForSelector('.research-atmosphere[data-research-progress="0.000"] .research-figures:not([data-background])');
   await checkSceneAffordance(page, width === 1440);
+  assert.deepEqual(await sceneAngles(page), angles, 'A full scroll round trip must preserve manual rotation and tilt');
   await checkWebGLResolution(page, 'returned');
 }
 
@@ -1000,27 +1026,27 @@ async function checkSceneDirectInteraction(browser, origin, expectedParagraphs) 
       await page.waitForSelector('.research-atmosphere[data-research-progress="1.000"]');
       await page.waitForFunction(() => Number(document.querySelector('.research-figures').dataset.zoom) === 2.8);
       await page.mouse.move(2, 2);
-      // Inspect the real point colors and the thin, fading halo of the merged globe.
+      // Check the real point colors and the outer boundary of the merged sphere.
       const globe = await captureScenePixels(page, () => page.evaluate(() => window.dispatchEvent(new CustomEvent('themechange'))));
       const globeStats = await page.evaluate(globe => {
         const { width, height, pixels } = window.__waveProbe.frames[globe];
-        const quadrants = Array.from({ length: 4 }, () => ({ teal: 0, white: 0 }));
-        let coreOpacity = 0, haloOpacity = 0, core = 0, halo = 0;
+        const quadrants = Array.from({ length: 4 }, () => ({ blue: 0, white: 0 }));
+        let rim = 0, outside = 0;
         for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
           const index = (y * width + x) * 4, alpha = pixels[index + 3];
           if (alpha < 8) continue;
           const radius = Math.hypot(x + .5 - width / 2, y + .5 - height / 2) / Math.min(width, height);
           if (radius < .35) {
             const sector = quadrants[Number(x >= width / 2) + 2 * Number(y >= height / 2)];
-            if (pixels[index + 2] - pixels[index] > alpha * .18) sector.teal++;
+            if (pixels[index + 2] - pixels[index] > alpha * .18) sector.blue++;
             else sector.white++;
-            core++; coreOpacity += alpha;
-          } else if (radius > .43) { halo++; haloOpacity += alpha; }
+          } else if (radius > .42) outside++;
+          else rim++;
         }
-        return { quadrants, core, halo, brighterCore: coreOpacity / core > haloOpacity / halo };
+        return { quadrants, rim, outside };
       }, globe);
-      assert.ok(globeStats.quadrants.every(sector => sector.teal > 15 && sector.white > 15), 'The merged sphere must interleave white and teal particles in every quadrant');
-      assert.ok(globeStats.halo > 8 && globeStats.halo < globeStats.core / 4 && globeStats.brighterCore, 'The globe must have a sparse, softer exterior halo');
+      assert.ok(globeStats.quadrants.every(sector => sector.blue > 15 && sector.white > 15), 'The merged sphere must interleave white and blue particles in every quadrant');
+      assert.ok(globeStats.rim > 100 && !globeStats.outside, 'The sphere should have a crisp rim without a halo');
       await page.$('.research-figures').then(element => element.screenshot({ path: path.join(output, 'scene-globe.png') }));
       await page.mouse.wheel({ deltaY: -230 });
       await page.waitForSelector('.research-atmosphere[data-research-progress="0.000"]');
@@ -1193,7 +1219,7 @@ async function main() {
         await page.waitForFunction(() => document.querySelector('.research-atmosphere').dataset.motion === 'running');
         await checkResearchProse(page, researchParagraphs);
         await page.$eval('.research-footer', el => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
-        await page.waitForSelector('.research-atmosphere[data-motion="twinkling"]');
+        await page.waitForSelector('.research-atmosphere[data-motion="still"]');
         await page.$eval('.research-atmosphere', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
         await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
         await page.waitForFunction(() => document.querySelector('.research-atmosphere').dataset.motion === 'reduced');
